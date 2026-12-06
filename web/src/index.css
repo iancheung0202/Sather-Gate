@@ -19,6 +19,9 @@
   --ok: #146c2e;
   --warn: #8a5100;
   --bad: #b8001a;
+  --edge-ok: #2f9e55;
+  --edge-warn: #e0a31a;
+  --edge-bad: #dc3b4b;
   --mark: #ffe58a;
   --scrim: rgb(0 0 0 / 0.4);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.14);
@@ -38,6 +41,9 @@
   --ok: #4cc777;
   --warn: #f0a840;
   --bad: #ff6961;
+  --edge-ok: #3fae68;
+  --edge-warn: #d99a2b;
+  --edge-bad: #e5534b;
   --mark: #6b5200;
   --scrim: rgb(0 0 0 / 0.6);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.6);
@@ -59,6 +65,9 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-edge-ok: var(--edge-ok);
+  --color-edge-warn: var(--edge-warn);
+  --color-edge-bad: var(--edge-bad);
   --color-scrim: var(--scrim);
   --shadow-pop: var(--shadow-pop);
   --radius-md: 8px;

@@ -14,9 +14,9 @@ const RED = "#f4cccc";
 
 function status(color: string | null) {
   const c = color?.toLowerCase();
-  if (c === GREEN) return { label: "Verified", tone: "text-ok bg-ok/12" };
-  if (c === YELLOW) return { label: "Not found", tone: "text-warn bg-warn/12" };
-  if (c === RED) return { label: "Banned", tone: "text-bad bg-bad/12" };
+  if (c === GREEN) return { label: "Verified", tone: "text-ok bg-ok/12", edge: "border-edge-ok ring-2 ring-edge-ok" };
+  if (c === YELLOW) return { label: "Not found", tone: "text-warn bg-warn/12", edge: "border-edge-warn ring-2 ring-edge-warn" };
+  if (c === RED) return { label: "Banned", tone: "text-bad bg-bad/12", edge: "border-edge-bad ring-2 ring-edge-bad" };
   if (c) return { label: "Marked in sheet", tone: "text-muted bg-sunken" };
   return { label: "Unverified", tone: "text-muted bg-sunken" };
 }
@@ -236,7 +236,7 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
       <Card
         title="Submission"
-        className="lg:sticky lg:top-5 lg:self-start"
+        className={cx("transition-[border-color,box-shadow] lg:sticky lg:top-5 lg:self-start", entry && "edge" in st && st.edge)}
         aside={
           entry && (
             <div className="flex items-center gap-2">
