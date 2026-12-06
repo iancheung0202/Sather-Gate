@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ExternalLink, FastForward, Pencil, Search, X,
+  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ExternalLink, FastForward, MessageSquare, Pencil, Search, StickyNote, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ContactDialog } from "./Contact";
 import { api, type Entry, type Profile, type SearchResult } from "./api";
 import { actionFor, getPrefs, setAutoAdvance, setTheme, usePrefs } from "./prefs";
 import { Button, Card, cx, Highlight, inputClass, Sheet, Spinner, Tip, useToast } from "./ui";
@@ -54,18 +55,25 @@ export function VerifyHead({ sheetUrl }: { sheetUrl: string | null }) {
   );
 }
 
-export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
+export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts: () => void; openRow?: number | null; onOpened?: () => void }) {
   const toast = useToast();
   const prefs = usePrefs();
   const client = useQueryClient();
   const { data: entries = [], isLoading } = useQuery({ queryKey: ["entries"], queryFn: async () => (await api.entries()).entries });
 
   const [idx, setIdx] = useState(0);
+  // A member picked on the People page opens here on their submission.
+  useEffect(() => {
+    if (openRow == null || !entries.length) return;
+    const i = entries.findIndex((e) => e.row_index === openRow);
+    if (i !== -1) setIdx(i);
+    onOpened?.();
+  }, [openRow, entries, onOpened]);
   const [filterText, setFilterText] = useState("");
   const [filter, setFilter] = useState("");
   const [matchIdx, setMatchIdx] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [dialog, showDialog] = useState<"verify" | "notes" | "username" | null>(null);
+  const [dialog, showDialog] = useState<"verify" | "notes" | "username" | "contact" | null>(null);
   // Read by the shortcut handler, which can fire before React has painted a dialog closing.
   const dialogOpen = useRef(false);
   const setDialog = (d: typeof dialog) => {
@@ -78,7 +86,9 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
     return q ? entries.filter((e) => FIELDS.some((f) => e[f]?.toLowerCase().includes(q))) : [];
   }, [entries, filter]);
   const searching = matches.length > 0;
-  const entry: Entry | undefined = entries[Math.min(idx, entries.length - 1)];
+  // A search that found nobody: no submission is shown, so nothing can be done to the wrong student.
+  const [missed, setMissed] = useState("");
+  const entry: Entry | undefined = missed ? undefined : entries[Math.min(idx, entries.length - 1)];
 
   const patch = useCallback(
     (row: number, change: Partial<Entry>) =>
@@ -114,14 +124,16 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
     const found = q ? entries.filter((x) => FIELDS.some((f) => x[f]?.toLowerCase().includes(q.toLowerCase()))) : [];
     if (q && found.length === 0) {
       setFilter("");
-      toast("No matching submissions found");
+      setMissed(q);
       return;
     }
+    setMissed("");
     setFilter(q);
     setMatchIdx(0);
     if (found.length) setIdx(entries.findIndex((x) => x.row_index === found[0].row_index));
   };
   const clearFilter = () => {
+    setMissed("");
     setFilterText("");
     setFilter("");
   };
@@ -169,6 +181,13 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
     }
   }, []);
   const row = entry?.row_index;
+  // Nobody on screen: the last student's records go too.
+  useEffect(() => {
+    if (!missed) return;
+    seq.current++;
+    setDbText("");
+    setDb({ loading: false, data: null, error: "" });
+  }, [missed]);
   useEffect(() => {
     const e = entries.find((x) => x.row_index === row);
     if (e?.email) runSearch(e.email, e.student_id || undefined);
@@ -176,8 +195,8 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row, runSearch]);
 
-  const keys = useRef({ step, jump, openVerify, setDialog });
-  keys.current = { step, jump, openVerify, setDialog };
+  const keys = useRef({ step, jump, openVerify, setDialog, missed });
+  keys.current = { step, jump, openVerify, setDialog, missed };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -188,6 +207,7 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
       if (!action) return;
       e.preventDefault();
       const k = keys.current;
+      if (k.missed && !["toggleAutoAdvance", "toggleTheme", "showHelp"].includes(action)) return;
       if (action === "nextEntry") k.step(1);
       else if (action === "prevEntry") k.step(-1);
       else if (action === "nextUnverified") k.jump(1);
@@ -241,6 +261,11 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
 
         {isLoading ? (
           <Spinner label="Loading submissions" />
+        ) : missed ? (
+          <div className="flex flex-col items-center gap-3 p-6 text-center text-sm">
+            <p className="text-muted">No submission matches "{missed}".</p>
+            <Button onPress={clearFilter}>Clear search</Button>
+          </div>
         ) : !entry ? (
           <p className="p-6 text-center text-sm text-muted">No submissions yet.</p>
         ) : (
@@ -300,19 +325,26 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
               {entry.notes && <Field label="Notes" value={entry.notes} q={filter} />}
             </dl>
 
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 border-t border-line-soft p-3">
-              <Button variant="primary" className="px-2" icon={<Check size={16} className="max-sm:hidden" />} isDisabled={busy} onPress={openVerify}>
+            <div className="flex gap-2 border-t border-line-soft p-3">
+              <Button variant="primary" className="min-w-0 flex-1 px-2" icon={<Check size={16} className="max-sm:hidden" />} isDisabled={busy} onPress={openVerify}>
                 Verify
               </Button>
-              <Button className="whitespace-nowrap px-2 sm:px-2.5" isDisabled={busy} onPress={() => markAndAdvance(YELLOW, "not found")}>
-                Not found
-              </Button>
-              <Button variant="danger" className="whitespace-nowrap px-2 sm:px-2.5" isDisabled={busy} onPress={() => markAndAdvance(RED, "banned")}>
-                Banned
-              </Button>
-              <Button className="whitespace-nowrap px-2 sm:px-2.5" isDisabled={busy} onPress={() => setDialog("notes")}>
-                Notes
-              </Button>
+              <Tip label="Mark as not found">
+                <Button className="whitespace-nowrap px-2 sm:px-2.5" isDisabled={busy} onPress={() => markAndAdvance(YELLOW, "not found")}>
+                  Not found
+                </Button>
+              </Tip>
+              <Tip label="Mark as banned">
+                <Button variant="danger" className="whitespace-nowrap px-2 sm:px-2.5" isDisabled={busy} onPress={() => markAndAdvance(RED, "banned")}>
+                  Banned
+                </Button>
+              </Tip>
+              <Tip label={entry.notes ? "Edit notes" : "Add a note"}>
+                <Button className="w-9 px-0" aria-label={entry.notes ? "Edit notes" : "Add a note"} icon={<StickyNote size={16} />} isDisabled={busy} onPress={() => setDialog("notes")} />
+              </Tip>
+              <Tip label="Contact this student">
+                <Button className="w-9 px-0" aria-label="Contact this student" icon={<MessageSquare size={16} />} isDisabled={busy} onPress={() => setDialog("contact")} />
+              </Tip>
             </div>
           </div>
         )}
@@ -376,6 +408,17 @@ export function Verify({ onShowShortcuts }: { onShowShortcuts: () => void }) {
           }}
         />
       )}
+      {entry && dialog === "contact" && (
+        <ContactDialog
+          entry={entry}
+          onClose={() => setDialog(null)}
+          onNote={async (line) => {
+            const text = entry.notes ? `${entry.notes}\n${line}` : line;
+            await api.setNotes(entry.row_index, text);
+            patch(entry.row_index, { notes: text });
+          }}
+        />
+      )}
       {entry && dialog === "username" && (
         <TextDialog
           title="Discord username"
@@ -408,7 +451,7 @@ function IndexInput({ value, max, onChange }: { value: number; max: number; onCh
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-8 w-14 rounded-md border border-line bg-surface px-2 text-center text-sm tabular-nums text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
+      className="h-9 w-14 rounded-md border border-line bg-surface px-2 text-center text-sm tabular-nums text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
     />
   );
 }
@@ -425,7 +468,7 @@ function Field({ label, value, q, action, mono }: { label: string; value: string
   return (
     <>
       <dt className="py-1.5 text-muted">{label}</dt>
-      <dd className={cx("min-w-0 break-words py-1.5 font-medium", mono && "font-mono text-[13px]")}>{value ? <Highlight text={value} query={q} /> : "—"}</dd>
+      <dd className={cx("min-w-0 break-words py-1.5 font-medium", mono && "font-mono text-[13px]")}>{value ? <Highlight text={value} query={q} /> : <span className="font-normal text-muted">Not given</span>}</dd>
       <div className="flex h-9 w-9 items-center">{action}</div>
     </>
   );
@@ -487,7 +530,7 @@ function ResultGroup({ name, file, query }: { name: string; file: SearchResult["
                 <tr key={i} className="hover:bg-sunken">
                   {cols.map((c) => (
                     <td key={c} className="whitespace-nowrap border-t border-line-soft px-3 py-2">
-                      {r[c] === null || r[c] === "" ? "—" : <Highlight text={String(r[c])} query={query} />}
+                      {r[c] === null || r[c] === "" ? "" : <Highlight text={String(r[c])} query={query} />}
                     </td>
                   ))}
                 </tr>

@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const api = ["/config", "/brand", "/class-roles", "/login", "/logout", "/me", "/search", "/student-entries", "/update-entry-color", "/update-entry-notes",
+const api = ["/config", "/brand", "/class-roles", "/settings/", "/templates/", "/contact/", "/bot/", "/messages/", "/instagram/", "/analytics/", "/login", "/logout", "/me", "/search", "/student-entries", "/update-entry-color", "/update-entry-notes",
   "/update-entry-discord-username", "/roles", "/discord", "/link-sheet", "/delete-sheet", "/rename-sheet", "/sheet-manifest"];
 
 export default defineConfig({

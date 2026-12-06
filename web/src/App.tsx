@@ -1,19 +1,31 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, LogOut, Menu, Moon, Settings as SettingsIcon, ShieldCheck, Sun, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Bot as BotIcon, ChartNoAxesColumn, Database, Camera, LogOut, Menu, MessageSquareText, Moon, Settings as SettingsIcon, ShieldCheck, Sun, Users } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, setUnauthorizedHandler, type Brand } from "./api";
 import { useBrand, usePageTitle } from "./brand";
+import { Bot, BotHead } from "./Bot";
 import { Databases, DatabasesHead } from "./Databases";
+import { Instagram, InstagramHead } from "./Instagram";
 import { People, PeopleHead } from "./People";
 import { setTheme, usePrefs } from "./prefs";
 import { Settings } from "./Settings";
-import { Button, cx, Sheet, Spinner, Tip } from "./ui";
+import { Avatar, Button, cx, Sheet, Spinner, Tip } from "./ui";
 import { Verify, VerifyHead } from "./Verify";
+
+// The two heaviest pages load only when opened, so the Verify page staff use all day stays small.
+const Messages = lazy(() => import("./Messages").then((m) => ({ default: m.Messages })));
+const MessagesHead = lazy(() => import("./Messages").then((m) => ({ default: m.MessagesHead })));
+const Analytics = lazy(() => import("./Analytics").then((m) => ({ default: m.Analytics })));
+const AnalyticsHead = lazy(() => import("./Analytics").then((m) => ({ default: m.AnalyticsHead })));
 
 const TABS = [
   { path: "/", label: "Verify", icon: ShieldCheck },
   { path: "/people", label: "People", icon: Users },
   { path: "/databases", label: "Databases", icon: Database },
+  { path: "/messages", label: "Messages", icon: MessageSquareText },
+  { path: "/bot", label: "Bot", icon: BotIcon },
+  { path: "/instagram", label: "Instagram", icon: Camera },
+  { path: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
   { path: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 type Path = (typeof TABS)[number]["path"];
@@ -46,6 +58,8 @@ export function App() {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  const opened = useCallback(() => setOpenRow(null), []);
   const page = TABS.find((t) => t.path === path)!;
   usePageTitle(me.data ? page.label : "Log in", brand);
 
@@ -58,6 +72,17 @@ export function App() {
   }, [client]);
 
   const showShortcuts = useCallback(() => go("/settings"), []);
+  // A page opens at its top, not where the last one was scrolled to.
+  useEffect(() => {
+    scrollTo(0, 0);
+    document.querySelector("main")?.scrollTo(0, 0);
+  }, [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   if (me.isLoading) return <Spinner label="Loading" />;
   if (!me.data)
@@ -81,7 +106,7 @@ export function App() {
             <Menu size={20} />
           </button>
           <BrandRow brand={brand} />
-          <span className="cur">{page.label}</span>
+          <h1 className="cur">{page.label}</h1>
         </div>
         <div className="side-menu">
           <nav className="side-nav" aria-label="Pages">
@@ -106,9 +131,7 @@ export function App() {
           </nav>
           <div className="side-foot">
             <div className="who" title={me.data.email}>
-              <span className="avatar" aria-hidden>
-                {me.data.email[0]}
-              </span>
+              <Avatar email={me.data.email} picture={me.data.picture} />
               <span className="who-text">
                 <b>Staff</b>
                 <small>{me.data.email}</small>
@@ -131,11 +154,23 @@ export function App() {
         {path === "/" && <VerifyHead sheetUrl={config.data?.sheet_url ?? null} />}
         {path === "/people" && <PeopleHead onAdd={() => setAdding(true)} />}
         {path === "/databases" && <DatabasesHead onAdd={() => setAdding(true)} />}
+        {path === "/bot" && <BotHead />}
+        {path === "/instagram" && <InstagramHead />}
+        <Suspense>
+          {path === "/messages" && <MessagesHead />}
+          {path === "/analytics" && <AnalyticsHead />}
+        </Suspense>
       </header>
       <main className="page">
-        {path === "/" && <Verify onShowShortcuts={showShortcuts} />}
-        {path === "/people" && <People me={me.data.email} adding={adding} onDone={() => setAdding(false)} />}
+        {path === "/" && <Verify onShowShortcuts={showShortcuts} openRow={openRow} onOpened={opened} />}
+        {path === "/people" && <People me={me.data.email} adding={adding} onDone={() => setAdding(false)} onOpen={(row) => (setOpenRow(row), go("/"))} />}
         {path === "/databases" && <Databases adding={adding} onDone={() => setAdding(false)} />}
+        {path === "/bot" && <Bot />}
+        {path === "/instagram" && <Instagram />}
+        <Suspense fallback={<Spinner label="Loading" />}>
+          {path === "/messages" && <Messages />}
+          {path === "/analytics" && <Analytics />}
+        </Suspense>
         {path === "/settings" && <Settings />}
       </main>
 

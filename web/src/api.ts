@@ -59,6 +59,39 @@ export type ClassRole = { name: string; role_id: string };
 export type DiscordRole = { id: string; name: string };
 export type Brand = { name: string; icon: string };
 
+export type FormSettings = { url: string; entry: string; reply: string; button: string };
+export type LinkButton = { emoji: string; label: string; url: string };
+export type Welcome = { dm_title: string; dm_body: string; dm_footer: string; dm_buttons: LinkButton[]; channel_id: string; channel_text: string };
+export type Voice = { rules: string; minutes: number };
+export type Instagram = { enabled: boolean; feed_url: string; webhook_url: string; has_webhook: boolean; minutes: number };
+export type SiteSettings = { form: FormSettings; welcome: Welcome; voice: Voice; instagram: Instagram };
+export type TemplateKind = "dm" | "email" | "message";
+export type Template<B = { subject: string; text: string }> = { id: number; name: string; body: B; updated_at: number; updated_by: string };
+export type Channel = { id: string; name: string; category: string };
+export type BotStatus = {
+  connected: boolean; guild_id?: string; name?: string; avatar?: string; guild?: string; members?: number; latency_ms?: number | null; commands?: string[]; voice_channel?: string | null;
+};
+export type FeedState = { checked_at: number | null; ok: boolean | null; message: string };
+export type Payload = { flags?: number; content?: string; embeds?: unknown[]; components?: Block[] };
+export type Block = { type: number; [key: string]: unknown };
+export type LoadedMessage = { payload: Payload; channel_id: string; message_id: string; editable: boolean };
+export type Activity = {
+  timeframe_days: number; timezone: string; total_messages: number; unique_active_members: number; channels_scanned: number;
+  hour_of_day: { counts_by_hour: number[]; peak_hour: number | null };
+  day_of_week: { counts: Record<string, number>; peak_day: string | null };
+  daily_trend: { counts_by_date: Record<string, number>; avg_messages_per_day: number };
+  channel_breakdown: Record<string, number>;
+  top_active_members: { name: string; message_count: number }[];
+};
+export type Analytics = {
+  days: number;
+  daily: { date: string; kind: string; count: number }[];
+  staff: { email: string; kind: string; count: number }[];
+  health: BotStatus & { uptime: number; memory_mb: number | null; commit: string | null; events: number; feed: FeedState; sheets_ok_at: number | null; sheets_error: number | null };
+  activity: { at: number; by: string; stats: Activity } | null;
+  activity_running: boolean;
+};
+
 type Ok = { success: boolean; message?: string; error?: string };
 
 export const api = {
@@ -67,7 +100,7 @@ export const api = {
   setBrand: (brand: Brand) => call<Brand>("POST", "/brand", brand),
   classRoles: () => call<{ roles: ClassRole[]; discord_roles: DiscordRole[] }>("GET", "/class-roles"),
   setClassRoles: (roles: ClassRole[]) => call<{ roles: ClassRole[] }>("POST", "/class-roles", { roles }),
-  me: () => call<{ email: string }>("GET", "/me"),
+  me: () => call<{ email: string; picture: string }>("GET", "/me"),
   login: (credential: string) => call<{ email: string }>("POST", "/login", { credential }),
   logout: () => call<Ok>("POST", "/logout"),
   entries: () => call<{ entries: Entry[] }>("GET", "/student-entries"),
@@ -81,11 +114,26 @@ export const api = {
     call<Ok & { profile?: Profile }>("POST", "/discord/user-profile", { discord_username }, signal),
   assignRole: (user_id: string, role_name: string, send_welcome_msg: boolean) =>
     call<Ok>("POST", "/discord/assign-role", { user_id, role_name, send_welcome_msg }),
-  roles: () => call<{ emails: string[] }>("GET", "/roles"),
+  roles: () => call<{ emails: string[]; pictures: Record<string, string> }>("GET", "/roles"),
   addRole: (email: string) => call<Ok>("POST", "/roles", { email }),
   removeRole: (email: string) => call<Ok>("DELETE", "/roles", { email }),
-  sheets: () => call<{ sheetFiles: Record<string, SheetFile>; rows: number }>("GET", "/sheet-manifest"),
+  sheets: () => call<{ sheetFiles: Record<string, SheetFile>; rows: number; meta?: Record<string, { last_modified_iso: string; total_rows: number }> }>("GET", "/sheet-manifest"),
+  refreshSheet: (filename: string) => call<Ok & { rows: number }>("POST", "/refresh-sheet", { filename }),
   linkSheet: (sheet_url: string) => call<Ok & { filename: string }>("POST", "/link-sheet", { sheet_url }),
   deleteSheet: (filename: string) => call<Ok>("DELETE", "/delete-sheet", { filename }),
+  settings: () => call<SiteSettings>("GET", "/settings/all"),
+  saveSettings: (part: "form" | "welcome" | "voice" | "instagram", body: unknown) => call<SiteSettings>("POST", `/settings/${part}`, body),
+  templates: <B,>(kind: TemplateKind) => call<{ templates: Template<B>[] }>("GET", `/templates/${kind}`),
+  saveTemplate: <B,>(kind: TemplateKind, t: { id?: number; name: string; body: B }) => call<{ templates: Template<B>[] }>("POST", `/templates/${kind}`, t),
+  deleteTemplate: <B,>(kind: TemplateKind, id: number) => call<{ templates: Template<B>[] }>("DELETE", `/templates/${kind}/${id}`),
+  dm: (user_id: string, text: string) => call<{ result: "sent" | "closed" | "failed" }>("POST", "/contact/dm", { user_id, text }),
+  botStatus: () => call<BotStatus>("GET", "/bot/status"),
+  channels: () => call<{ channels: Channel[] }>("GET", "/bot/channels"),
+  loadMessage: (link: string) => call<LoadedMessage>("POST", "/messages/load", { link }),
+  sendMessage: (body: { payload: Payload; channel_id: string; message_id?: string; pings: boolean }) => call<{ link: string; message_id: string }>("POST", "/messages/send", body),
+  instagram: () => call<{ state: FeedState; posts: { ts: number; link: string }[] }>("GET", "/instagram/state"),
+  checkFeed: () => call<{ result: string; state: FeedState }>("POST", "/instagram/check"),
+  analytics: (days: number) => call<Analytics>("GET", `/analytics/data?days=${days}`),
+  runActivity: (days: number) => call<{ started: boolean }>("POST", "/analytics/activity", { days }),
   renameSheet: (filename: string, newName: string) => call<Ok>("POST", "/rename-sheet", { filename, newName }),
 };

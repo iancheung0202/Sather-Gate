@@ -5,6 +5,9 @@ import asyncio
 import json
 import io
 import aiosqlite
+import html
+import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
 from zoneinfo import ZoneInfo
@@ -13,6 +16,7 @@ from discord.http import Route
 from dotenv import load_dotenv
 
 import logs
+import panel
 
 load_dotenv()
 
@@ -47,16 +51,8 @@ ROLES: Dict[str, Optional[discord.Role]] = {}
 
 VC_ID = int(os.getenv("DISCORD_VC_CHANNEL_ID", "0"))
 VC_DB = "vc_whitelist.db"
-
-RULES_TEXT = (
-    "By joining this voice channel, in addition to the following rules, you agree to **abide by the main server rules** in <#1009920353604218930> "
-    "and the [Berkeley Code of Student Conduct](https://conduct.berkeley.edu/code-of-conduct/).\n\n"
-    "- Avoid spamming, echo effects, or annoying use of your microphone or soundboard.\n"
-    "- Do not record or distribute any VC audio or video without the explicit, collective consent of all participants.\n"
-    "- Moderators may join the VC randomly to perform checks. If a moderator is not present and you see any rule violations, you must ping a moderator and report immediately.\n"
-    "- Only UC Berkeley students may join this voice channel. Misconduct may result in instant removal from the server and reporting to UC Berkeley administration.\n"
-    "- Video, streaming, and soundboard are currently disabled and may be enabled in the future if the channel is proven to be a safe and responsible space."
-)
+VERIFY_BUTTON = "sg:verify"  # custom_id of the button that hands out the prefilled verification form
+COMPONENTS_V2 = 1 << 15
 
 async def init_bot():
     global client, tree, bot_task
@@ -203,6 +199,9 @@ async def init_bot():
             else:
                 logger.warning(f"Guild {GUILD} not found.")
             await init_vc_db()
+            global feed_task
+            if feed_task is None:
+                feed_task = asyncio.create_task(feed_loop())
 
         @client.event
         async def on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -215,12 +214,13 @@ async def init_bot():
                 logger.info(f"Whitelisted user {member.id} joined VC")
                 return
             channel = after.channel
+            voice = panel.get("voice")
             embed = discord.Embed(
                 title="Voice Channel Rules",
-                description=RULES_TEXT,
+                description=voice["rules"],
                 color=0xFDB515,
-            ).set_footer(text="You have 5 minutes to agree or you will be kicked from the channel.")
-            view = RulesView(member=member)
+            ).set_footer(text=f"You have {minutes_text(voice['minutes'])} to agree or you will be kicked from the channel.")
+            view = RulesView(member=member, rules=voice["rules"], minutes=voice["minutes"])
             try:
                 msg = await channel.send(
                     content=f"{member.mention} Please read and agree to the rules below to remain in this voice channel.",
@@ -233,6 +233,21 @@ async def init_bot():
                 logger.error(f"Missing permissions to send message in VC {channel.id}")
             except Exception as e:
                 logger.error(f"Error sending VC rules message: {e}")
+
+        @client.event
+        async def on_interaction(interaction: discord.Interaction):
+            # The Verify button, on any message built on the dashboard: a private reply with the form, username filled in.
+            if interaction.type != discord.InteractionType.component or (interaction.data or {}).get("custom_id") != VERIFY_BUTTON:
+                return
+            link = panel.form_link(interaction.user.name)
+            form = panel.get("form")
+            if not link:
+                await interaction.response.send_message("The verification form is not set up yet. Please contact a moderator.", ephemeral=True)
+                return
+            view = discord.ui.View()
+            view.add_item(discord.ui.Button(label=form["button"], url=link, style=discord.ButtonStyle.link))
+            await interaction.response.send_message(form["reply"], view=view, ephemeral=True)
+            panel.record("verify_click")
 
         @client.event
         async def on_app_command_completion(interaction, command):
@@ -304,6 +319,165 @@ async def send_raw_message(channel_id: int, payload: Dict[str, Any], files: Opti
     for i, f in enumerate(files):
         form.append({"name": f"files[{i}]", "value": f.fp, "filename": f.filename, "content_type": "application/octet-stream"})
     return await client.http.request(route, form=form, files=files)
+
+
+class BotError(Exception):
+    """Something the dashboard should tell the person, in words."""
+
+
+def explain(e: Exception) -> str:
+    if isinstance(e, BotError):
+        return str(e)
+    if isinstance(e, discord.Forbidden):
+        return "The bot is not allowed to do that in this channel"
+    if isinstance(e, discord.NotFound):
+        return "Discord could not find that channel or message"
+    if isinstance(e, discord.HTTPException):
+        return f"Discord rejected the message: {e.text or e.status}"[:600]
+    logger.error(f"Unexpected Discord error: {e}", exc_info=True)
+    return "The bot could not reach Discord"
+
+
+def ready() -> bool:
+    return bool(guild and client and client.is_ready())
+
+
+def minutes_text(n: int) -> str:
+    return "1 minute" if n == 1 else f"{n} minutes"
+
+
+def status() -> Dict[str, Any]:
+    if not ready():
+        return {"connected": False}
+    latency = client.latency
+    return {
+        "connected": True,
+        "guild_id": str(GUILD),
+        "name": str(client.user),
+        "avatar": client.user.display_avatar.url,
+        "guild": guild.name,
+        "members": guild.member_count,
+        "latency_ms": round(latency * 1000) if latency == latency and latency != float("inf") else None,
+        "commands": [c.name for c in tree.get_commands(guild=discord.Object(id=GUILD))] if tree else [],
+        "voice_channel": getattr(guild.get_channel(VC_ID), "name", None),
+    }
+
+
+def list_channels() -> List[Dict[str, str]]:
+    """Channels the bot may post in, in the order Discord shows them."""
+    if not ready():
+        return []
+    me = guild.me
+    return [
+        {"id": str(c.id), "name": c.name, "category": c.category.name if c.category else ""}
+        for c in sorted(guild.text_channels, key=lambda c: (c.category.position if c.category else -1, c.position))
+        if not me or (c.permissions_for(me).view_channel and c.permissions_for(me).send_messages)
+    ]
+
+
+async def fetch_raw_message(channel_id: int, message_id: int) -> Dict[str, Any]:
+    """An existing message as the payload that would recreate it, and whether the bot may edit it."""
+    if not ready():
+        raise BotError("The bot is not connected")
+    try:
+        m = await client.http.request(Route("GET", "/channels/{channel_id}/messages/{message_id}", channel_id=channel_id, message_id=message_id))
+    except Exception as e:
+        raise BotError(explain(e))
+    payload = {k: m[k] for k in ("content", "embeds", "components") if m.get(k)}
+    if m.get("flags", 0) & COMPONENTS_V2:
+        payload = {"flags": COMPONENTS_V2, "components": m.get("components", [])}
+    return {"payload": payload, "channel_id": str(channel_id), "message_id": str(message_id), "editable": m["author"]["id"] == str(client.user.id)}
+
+
+async def send_dm(user_id: int, text: str) -> str:
+    """Message a server member from staff. Gives "sent", "closed" (they do not accept DMs) or "failed"."""
+    if not ready():
+        return "failed"
+    try:
+        member = await guild.fetch_member(user_id)
+        await member.send(content=text, allowed_mentions=discord.AllowedMentions.none())
+        return "sent"
+    except discord.Forbidden:
+        return "closed"
+    except Exception as e:
+        logger.error(f"Error sending direct message to {user_id}: {e}")
+        return "failed"
+
+
+# ---- Instagram: new posts in an RSS feed go to a channel through its webhook ----
+
+feed_task: Optional[asyncio.Task] = None
+feed_state: Dict[str, Any] = {"checked_at": None, "ok": None, "message": "Not checked yet"}
+LAST_POST_FILE = "last_post.txt"  # where the old instagram.py kept the last link it posted
+
+
+def parse_feed(raw: bytes) -> Optional[Dict[str, Any]]:
+    """The newest post of a feed as the webhook payload. Runs in a thread; feedparser is only loaded here."""
+    import feedparser
+
+    feed = feedparser.parse(raw)
+    if not feed.entries:
+        return None
+    latest = feed.entries[0]
+    summary = latest.get("summary", "")
+    # image/video poster is embedded as an HTML attribute in the summary
+    img = re.search(r'poster="([^"]+)"', summary) or re.search(r'src="([^"]+\.jpg[^"]*)"', summary)
+    caption = html.unescape(re.sub(r"<[^>]+>", "", summary))
+    caption = re.sub(r"\n\s*\n+", "\n\n", caption).strip() or "No caption provided."
+    embed = {"title": caption.split("\n")[0][:256], "url": latest.link, "description": caption[:4096], "color": 0x002676}
+    if img:
+        embed["image"] = {"url": html.unescape(img.group(1))}
+    return {"link": latest.link, "payload": {"content": latest.link, "embeds": [embed], "allowed_mentions": {"parse": []}}}
+
+
+async def check_feed() -> str:
+    """Look at the feed once and post what is new. Gives "posted", "nothing new" or what went wrong."""
+    import aiohttp
+
+    cfg = panel.get("instagram")
+    result, ok = "nothing new", True
+    try:
+        if not cfg["feed_url"] or not cfg["webhook_url"]:
+            raise BotError("The feed link or the webhook is missing")
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as http:
+            async with http.get(cfg["feed_url"]) as res:
+                if res.status != 200:
+                    raise BotError(f"The feed answered {res.status}")
+                raw = await res.content.read(2_000_000)
+            post = await asyncio.to_thread(parse_feed, raw)
+            if not post:
+                raise BotError("The feed has no posts")
+            last = panel.get("instagram_last")
+            if last is None and os.path.exists(LAST_POST_FILE):
+                with open(LAST_POST_FILE) as f:
+                    last = f.read().strip()
+            if post["link"] != last:
+                async with http.post(cfg["webhook_url"], json=post["payload"]) as res:
+                    if res.status >= 300:
+                        raise BotError(f"The webhook answered {res.status}")
+                panel.put("instagram_last", post["link"])
+                panel.record("instagram_post", detail=post["link"])
+                logger.info(f"Posted new Instagram post: {post['link']}")
+                result = "posted"
+            elif panel.get("instagram_last") is None:
+                panel.put("instagram_last", last)
+    except BotError as e:
+        result, ok = str(e), False
+    except Exception as e:
+        logger.error(f"Error checking the Instagram feed: {e}")
+        result, ok = "The feed or the webhook could not be reached", False
+    feed_state.update(checked_at=int(time.time()), ok=ok, message=result)
+    return result
+
+
+async def feed_loop():
+    """A broken feed must never reach the rest of the bot: every error ends inside check_feed."""
+    while True:
+        cfg = panel.get("instagram")
+        if cfg["enabled"] and cfg["feed_url"] and cfg["webhook_url"]:
+            await check_feed()
+        await asyncio.sleep(cfg["minutes"] * 60)
 
 
 async def get_user(username: str) -> Optional[discord.Member]:
@@ -737,35 +911,25 @@ async def assign_role(user_id: int, role_name: str, send_welcome_msg: bool = Tru
             logger.info(f"User {user_id} already has role {role_name}")
             return True
         logger.info(f"Assigned role '{role_name}' to user {user_id}")
+        welcome = panel.get("welcome")
+        fill = lambda t: t.replace("{mention}", member.mention).replace("{role}", role_name)
         try:
-            embed = discord.Embed(
-                title="<:bearWave:1105561126164504576> Welcome to the UC Berkeley Discord Server!",
-                description=(
-                    f"Hi {member.mention}! You're **officially verified** as `{role_name}`! "
-                    "We are incredibly delighted to welcome you into this community, built for students like you. Please kindly review the [server rules](https://discord.com/channels/1009918541601980496/1009920353604218930). 💛💙\n"
-                    "### **Ready to jump in? Here is your quick-start guide:**\n"
-                    "1. Head over to <#1106664283250626671> and drop a quick intro about yourself!\n"
-                    "2. Say hi in <#1009928284173242448> and chat with other students.\n"
-                    "3. Got questions about classes, housing, or campus life? Don't be shy to ask in chat or <#1383249847116759161>.\n\n"
-                ),
-                color=0xFDB515
-            ).set_footer(text="If you need any help, feel free to reach out to the moderators! Go Bears! 🐻")
+            embed = discord.Embed(title=fill(welcome["dm_title"]), description=fill(welcome["dm_body"]), color=0xFDB515)
+            if welcome["dm_footer"]:
+                embed.set_footer(text=fill(welcome["dm_footer"]))
             view = discord.ui.View()
-            view.add_item(discord.ui.Button(emoji="👋", label="Introduce Yourself", url="https://discord.com/channels/1009918541601980496/1106664283250626671", style=discord.ButtonStyle.link))
-            view.add_item(discord.ui.Button(emoji="💬", label="Chat with Students", url="https://discord.com/channels/1009918541601980496/1009928284173242448", style=discord.ButtonStyle.link))
-            view.add_item(discord.ui.Button(emoji="❓", label="Ask a Question", url="https://discord.com/channels/1009918541601980496/1383249847116759161", style=discord.ButtonStyle.link))
+            for b in welcome["dm_buttons"]:
+                view.add_item(discord.ui.Button(emoji=b["emoji"] or None, label=b["label"], url=b["url"], style=discord.ButtonStyle.link))
             await member.send(embed=embed, view=view)
+            panel.record("welcome_sent")
         except discord.Forbidden:
             logger.warning(f"Could not send DM to {user_id} (DMs disabled)")
         except Exception as e:
             logger.error(f"Error sending DM to {user_id}: {str(e)}")
-        if send_welcome_msg:
+        if send_welcome_msg and welcome["channel_id"]:
             try:
-                channel = await client.fetch_channel(1009928284173242448)
-                if channel:
-                    await channel.send(content=f"<:bearWave:1105561126164504576> {member.mention} is our newest Golden Bear here! **Go Bears!** <:besties:1525744373906542714>")
-                else:
-                    logger.warning("Could not find #all-class-chat channel (ID 1009928284173242448)")
+                channel = await client.fetch_channel(int(welcome["channel_id"]))
+                await channel.send(content=fill(welcome["channel_text"]))
             except Exception as e:
                 logger.error(f"Error sending welcome message to channel: {str(e)}")
         return True
@@ -805,9 +969,11 @@ async def whitelist_user(user_id: int):
 
 
 class RulesView(discord.ui.View):
-    def __init__(self, member: discord.Member):
-        super().__init__(timeout=300)
+    def __init__(self, member: discord.Member, rules: str, minutes: int):
+        super().__init__(timeout=minutes * 60)
         self.member = member
+        self.rules = rules
+        self.minutes = minutes
         self.message: Optional[discord.Message] = None
         self.agreed = False
 
@@ -823,7 +989,7 @@ class RulesView(discord.ui.View):
         button.style = discord.ButtonStyle.secondary
         done = discord.Embed(
             title="Voice Channel Rules",
-            description=RULES_TEXT,
+            description=self.rules,
             color=0x57F287,
         ).set_footer(text="Thank you for agreeing to the rules and being responsible in the server!")
         await interaction.response.edit_message(embed=done, view=self)
@@ -839,13 +1005,13 @@ class RulesView(discord.ui.View):
             try:
                 timeout_embed = discord.Embed(
                     title="Voice Channel Rules",
-                    description=RULES_TEXT,
+                    description=self.rules,
                     color=0xED4245,
                 ).set_footer(text="You did not agree to the rules in time and have been kicked from the channel.")
                 await self.message.edit(embed=timeout_embed, view=self)
                 await self.message.reply(
                     f"{self.member.mention} You did not agree to the Voice Channel rules within "
-                    f"5 minutes and have been kicked from the channel."
+                    f"{minutes_text(self.minutes)} and have been kicked from the channel."
                 )
             except discord.NotFound:
                 logger.warning(f"Rules message not found for user {self.member.id} on timeout")
@@ -853,7 +1019,7 @@ class RulesView(discord.ui.View):
                 logger.error(f"Error editing rules message on timeout for {self.member.id}: {e}")
         try:
             if self.member.voice and self.member.voice.channel and self.member.voice.channel.id == VC_ID:
-                await self.member.move_to(None, reason="Did not agree to VC rules within 5 minutes")
+                await self.member.move_to(None, reason="Did not agree to VC rules in time")
                 logger.info(f"Kicked user {self.member.id} from VC for not agreeing to rules")
         except discord.Forbidden:
             logger.error(f"Missing permissions to move member {self.member.id}")

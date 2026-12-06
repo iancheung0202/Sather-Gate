@@ -28,6 +28,7 @@ from googleapiclient.discovery import build
 import bot
 from bot import init_bot, get_user, get_profile, assign_role
 import store
+import panel
 
 load_dotenv()
 
@@ -78,7 +79,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ORIGINS,
     allow_credentials=True,
-    allow_methods=["POST", "GET"],
+    allow_methods=["POST", "GET", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -180,6 +181,12 @@ async def authed(request: Request) -> bool:
         return False
     data["expires_at"] = time.time() + SESSION_TTL
     return True
+
+async def staff(request: Request) -> str:
+    """For routes only staff may use: gives the email of whoever is logged in."""
+    if not await authed(request):
+        raise HTTPException(status_code=401, detail="Not authenticated. Please login first.")
+    return sessions[request.cookies[SESSION_COOKIE]]["email"]
 
 def create_session(ip: str, email: str) -> str:
     token = str(uuid.uuid4())
@@ -381,9 +388,11 @@ def fetch_entries() -> List[Dict[str, Any]]:
                 "background_color": bg,
             })
         logger.info(f"Fetched {len(entries)} student entries from Google Sheet")
+        panel.HEALTH.update(sheets_ok_at=int(time.time()), sheets_error=None)
         return entries
     except Exception as e:
         logger.error(f"Error fetching student entries: {str(e)}")
+        panel.HEALTH["sheets_error"] = int(time.time())
         return []
     finally:
         res = fmt = rows = frd = None
@@ -443,6 +452,7 @@ async def monitor_entries():
 @app.on_event("startup")
 async def startup_event():
     store.conn()
+    panel.conn()
     logger.info(f"Student database ready with {len(store.meta())} sheets")
     init_sheets()
     asyncio.create_task(monitor_entries())
@@ -490,6 +500,7 @@ async def login(request: Request):
             logger.info(f"Successful login for {email} from IP: {ip}")
             login_fails[ip] = []
             token = create_session(ip, email.lower())
+            panel.remember_picture(email.lower(), idinfo.get("picture"))
             response = JSONResponse(content={"success": True, "message": "Login successful", "email": email}, status_code=200)
             response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_MAX_AGE, httponly=True, secure=True, samesite="strict")
             return response
@@ -596,6 +607,9 @@ async def set_color(request: Request):
         with sheets_lock:
             sheets.spreadsheets().batchUpdate(spreadsheetId=SHEET_ID, body={"requests": reqs}).execute()
         logger.info(f"Updated color for row {row_idx} to {color}" + (f" and discord_user_id to '{discord_user_id}'" if discord_user_id is not None else ""))
+        outcome = {"#d9ead3": "verified", "#fff2cc": "not_found", "#f4cccc": "banned"}.get(color.lower())
+        if outcome:
+            panel.record(outcome, sessions[request.cookies[SESSION_COOKIE]]["email"])
         return {"success": True, "message": "Color updated successfully"}
     except Exception as e:
         logger.error(f"Error updating entry color: {str(e)}")
@@ -674,14 +688,17 @@ async def current_user(request: Request):
         sessions.pop(token, None)
         raise HTTPException(status_code=401, detail="Session expired")
     data["expires_at"] = time.time() + SESSION_TTL
-    return {"email": data.get("email", "")}
+    email = data.get("email", "")
+    return {"email": email, "picture": (panel.get("pictures") or {}).get(email, "")}
 
 @app.get("/roles")
 async def get_roles(request: Request):
     if not await authed(request):
         raise HTTPException(status_code=401, detail="Not authenticated. Please login first.")
     manifest = load_manifest()
-    return {"success": True, "emails": manifest.get("authorizedEmails", [])}
+    emails = manifest.get("authorizedEmails", [])
+    staff = {e.lower() for e in emails} | {"iancheung@berkeley.edu"}
+    return {"success": True, "emails": emails, "pictures": {e: p for e, p in (panel.get("pictures") or {}).items() if e in staff}}
 
 @app.post("/roles")
 async def add_role(request: Request):
@@ -758,6 +775,7 @@ async def discord_profile(request: Request):
             logger.warning("Discord user-profile request but bot not ready")
             return {"success": False, "error": "Bot not ready", "message": "Discord bot is still connecting. Please try again in a moment."}
         member = await get_user(username)
+        panel.record("lookup_found" if member else "lookup_missing")
         if not member:
             logger.info(f"Discord user not found: {username}")
             return {"success": False, "error": "User not found", "message": f"Could not find Discord user '{username}' in the server"}
@@ -948,8 +966,45 @@ async def sheet_manifest(request: Request):
     if not await authed(request):
         raise HTTPException(status_code=401, detail="Not authenticated. Please login first.")
     manifest = load_manifest()
-    rows = sum(m["total_rows"] for m in store.meta().values())
-    return {"success": True, "sheetFiles": manifest.get("sheetFiles", {}), "total": len(manifest.get("sheetFiles", {})), "rows": rows}
+    meta = store.meta()
+    rows = sum(m["total_rows"] for m in meta.values())
+    return {"success": True, "sheetFiles": manifest.get("sheetFiles", {}), "total": len(manifest.get("sheetFiles", {})), "rows": rows, "meta": meta}
+
+@app.post("/refresh-sheet")
+async def refresh_sheet(request: Request):
+    """Read a linked sheet from Google again, keeping its name here."""
+    if not await authed(request):
+        raise HTTPException(status_code=401, detail="Not authenticated. Please login first.")
+    if rate_limited(client_ip(request), searches, SEARCH_MAX, SEARCH_WIN):
+        raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
+    try:
+        data = await request.json()
+    except:
+        raise HTTPException(status_code=400, detail="Invalid request")
+    filename = data.get("filename") if isinstance(data, dict) else None
+    info = load_manifest().get("sheetFiles", {}).get(filename) if isinstance(filename, str) else None
+    if not info or not info.get("sheetId"):
+        raise HTTPException(status_code=404, detail="That sheet is not linked")
+    try:
+        creds_file = Path(__file__).parent / "service-account-key.json"
+        if not creds_file.exists():
+            raise HTTPException(status_code=500, detail="Service account credentials not found")
+        creds = Credentials.from_service_account_file(
+            creds_file, scopes=['https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets']
+        )
+        drive = build('drive', 'v3', credentials=creds)
+        ss = build('sheets', 'v4', credentials=creds)
+        csv_content, _, sname = await asyncio.to_thread(download_sheet, drive, ss, info["sheetId"], info.get("gid") or "0")
+        if not csv_content or not sname:
+            raise HTTPException(status_code=400, detail="Could not read the sheet. Check it is still shared with the service account as Viewer.")
+        await asyncio.to_thread(store.store_csv, filename, csv_content.encode(), datetime.now(tz=timezone.utc).isoformat())
+        logger.info(f"Refreshed sheet: {filename}")
+        return {"success": True, "rows": store.meta().get(filename, {}).get("total_rows", 0)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error refreshing sheet: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to refresh the sheet")
 
 # Site-wide name and logo, shown on the login page, the sidebar and the browser tab.
 BRAND = {"name": "Sather Gate", "icon": "https://cdn.discordapp.com/avatars/1494409864791720098/4c06fbb563faf222ac7f512bbbcc0e87.webp"}
@@ -1024,6 +1079,8 @@ async def set_class_roles(request: Request):
     logger.info(f"Class roles updated by {sessions[request.cookies[SESSION_COOKIE]]['email']}")
     return {"roles": clean}
 
+
+app.include_router(panel.build(staff))
 
 # The dashboard is a single page app: hashed files under /assets, every other path is the page itself.
 app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets", check_dir=False), name="assets")

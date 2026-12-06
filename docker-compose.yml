@@ -9,10 +9,3 @@ services:
     volumes:
       - .:/srv/Sather-Gate
 
-  instagram:
-    build: .
-    command: python instagram.py
-    network_mode: host
-    restart: unless-stopped
-    volumes:
-      - .:/srv/Sather-Gate

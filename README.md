@@ -63,7 +63,25 @@ The dashboard lives in `web/` (React, TypeScript, Vite, Tailwind, react-aria-com
 
 To work on it: run `python main.py`, then `npm install` and `npm run dev` in `web/` and open http://localhost:3000.
 
-Planned next, one at a time: a Verify button that hands each student a form link with their Discord username filled in, contacting students from an entry (bot DM, or a Gmail draft when the account is unknown), a message builder for the bot's Components V2 posts, the Instagram feed moved into the bot with its settings here, and an Analytics tab.
+Pages: Verify, People, Databases, Messages, Bot, Instagram, Analytics, Settings. The rules every screen follows are in [`docs/design.md`](docs/design.md).
+
+### Verify button and contacting students
+- **Verify button**: a button on any message built on the Messages page. Pressing it answers privately with the institutional Google Form, the person's Discord username already typed in. Paste the form's pre-filled link once in Settings; only the form address and the question are kept. No Discord ID is collected.
+- **Contact**: on a submission, staff can message the student through the bot. When the Discord account is unknown or does not accept messages, a Gmail draft opens instead, addressed and filled in, sent from the staff member's own account. The site sends no email itself. Message texts are not logged; only that a message was sent, to whom and by whom.
+- **Templates**: saved starting points for both, edited in Settings.
+
+### Messages
+A block editor for the bot's Components V2 messages (box, text, images, text with side image or button, buttons, divider) with a Discord-style preview and a JSON view of exactly what is sent. Messages can be posted to a channel, loaded back from a Discord link and changed in place, and saved as templates. Mentions never ping unless staff tick the box, and `@everyone` and `@here` never do.
+
+### Bot and Instagram
+- **Bot**: connection status, and the welcome message, welcome post and voice channel rules that used to be written in the code.
+- **Instagram**: the feed check runs inside the bot (there is no second container). The feed link, the channel's webhook, the interval and an on/off switch are on the Instagram page. The webhook is never sent back to the browser in full. Until they are saved there, `INSTAGRAM_FEED_URL` and `DISCORD_WEBHOOK_URL` from `.env` are used, and the last post recorded in `last_post.txt` is honoured, so nothing is posted twice.
+
+### Analytics
+Outcomes per day and per staff member, Verify button presses, usernames that could not be found, messages sent and not delivered, welcome messages, Instagram posts, the `/activity` server scan, and system health (bot, Google Sheets, feed, memory, uptime). Events hold a kind, a time and the staff email, never student details, and are deleted after 400 days.
+
+### Storage
+Settings, templates and events live in `data/panel.db` (SQLite, created on first start). Back it up together with `data/students.db` and `manifest.json`.
 
 ## Deployment
 

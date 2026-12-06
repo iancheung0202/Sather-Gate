@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Link2, Pencil, Unlink } from "lucide-react";
+import { ExternalLink, Link2, Pencil, RefreshCw, Unlink } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
-import { Button, Card, inputClass, Sheet, Spinner, Tip, useToast } from "./ui";
+import { Button, Card, inputClass, Sheet, Spinner, Tip, useToast, when } from "./ui";
 
 const SERVICE_ACCOUNT = "calverify@calverify.iam.gserviceaccount.com";
 
@@ -40,6 +40,19 @@ export function Databases({ adding, onDone }: { adding: boolean; onDone: () => v
   const [busy, setBusy] = useState(false);
   const reload = () => client.invalidateQueries({ queryKey: ["sheets"] });
   const shown = (file: string) => file.replace(/\.csv$/i, "");
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const refresh = async (file: string) => {
+    setRefreshing(file);
+    try {
+      const res = await api.refreshSheet(file);
+      toast(`${shown(file)} is up to date, ${res.rows.toLocaleString()} rows`, "ok");
+      await reload();
+    } catch (err) {
+      toast((err as Error).message, "bad");
+    } finally {
+      setRefreshing(null);
+    }
+  };
 
   const link = async (e: FormEvent) => {
     e.preventDefault();
@@ -82,12 +95,17 @@ export function Databases({ adding, onDone }: { adding: boolean; onDone: () => v
         ) : (
           <ul>
             {files.map(([file, m]) => (
-              <li key={file} className="flex min-h-14 items-center justify-between gap-3 border-b border-line-soft px-4 last:border-0">
-                <div className="min-w-0">
+              <li key={file} className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line-soft py-2 pr-2 pl-4 last:border-0">
+                <div className="min-w-0 flex-1 basis-56">
                   <p className="truncate text-sm font-medium">{shown(file)}</p>
-                  <p className="truncate text-xs text-muted">Tab {m.sheetName || file}</p>
+                  <p className="text-[13px] text-muted">
+                    {(data?.meta?.[file]?.total_rows ?? 0).toLocaleString()} rows, tab {m.sheetName || file}, read {read(data?.meta?.[file]?.last_modified_iso || m.uploadedAt)}
+                  </p>
                 </div>
-                <div className="flex shrink-0 gap-1">
+                <div className="flex shrink-0 gap-1 max-sm:-ml-2.5">
+                  <Tip label="Read again from Google">
+                    <Button variant="quiet" aria-label="Read again from Google" busy={refreshing === file} isDisabled={!!refreshing} icon={<RefreshCw size={16} />} onPress={() => refresh(file)} />
+                  </Tip>
                   <Tip label="Rename">
                     <Button
                       variant="quiet"
@@ -168,4 +186,9 @@ export function Databases({ adding, onDone }: { adding: boolean; onDone: () => v
       </Sheet>
     </div>
   );
+}
+
+function read(iso: string) {
+  const t = Date.parse(iso);
+  return isNaN(t) ? "at an unknown time" : when(t / 1000);
 }

@@ -98,6 +98,7 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .side-foot { display: grid; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .who { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px; }
 .avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent); font-weight: 700; text-transform: uppercase; }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .who-text { display: grid; gap: 1px; min-width: 0; line-height: 1.2; }
 .who-text b { font-weight: 600; }
 .who-text small { overflow: hidden; font-size: 13px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
@@ -110,14 +111,14 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .stats li b { color: var(--text); font-weight: 600; }
 .page-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .page { padding: 20px 24px 32px; }
-.panel { display: grid; gap: 18px; width: min(600px, 100%); margin-inline: auto; }
-.sect { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: min(600px, 100%); margin-inline: auto; }
+.sect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .sect h2 { font-size: 20px; font-weight: 600; }
 .muted { color: var(--muted); }
 .group-title { margin-top: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 16%, transparent); }
-.seg button { min-height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font-weight: 500; text-transform: capitalize; }
-.seg button[aria-checked="true"] { border-color: var(--line); background: var(--surface); color: var(--text); }
+.seg button { min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font-weight: 500; text-transform: capitalize; }
+.seg button[aria-pressed="true"] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .burger, .cur { display: none; }
 @media (min-width: 601px) and (max-width: 1040px) {
   :root { --side-w: 108px; }
@@ -144,8 +145,60 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
   .page-head { padding-inline: 16px; }
   .page-head h1 { display: none; }
   .page-head:not(:has(.stats, .page-acts)) { display: none; }
-  .stats { flex: 1; flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .stats::-webkit-scrollbar { display: none; }
+  .stats { flex: 1; min-width: 0; }
   .page-head { flex-wrap: nowrap; }
   .page { padding: 16px; }
 }
+
+/* The message preview on the Messages page, in Discord's own colours so it reads as the real thing. */
+.dc { --dc-bg: #ffffff; --dc-box: #f2f3f5; --dc-line: #e1e2e4; --dc-text: #313338; --dc-dim: #5c5e66; --dc-link: #006ce7; --dc-code: #e3e5e8; --dc-mention: #e6e8fd; --dc-mention-text: #4752c4; --dc-grey: #e3e5e8; --dc-grey-text: #313338;
+  padding: 16px; border-radius: 10px; background: var(--dc-bg); color: var(--dc-text); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+[data-theme="dark"] .dc { --dc-bg: #313338; --dc-box: #2b2d31; --dc-line: #3f4147; --dc-text: #dbdee1; --dc-dim: #949ba4; --dc-link: #00a8fc; --dc-code: #1e1f22; --dc-mention: #3c4270; --dc-mention-text: #c9cdfb; --dc-grey: #4e5058; --dc-grey-text: #ffffff; }
+.dc-author { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.dc-author img, .dc-author .brand-dot { width: 40px; height: 40px; border-radius: 50%; }
+.dc-author b { font-weight: 600; }
+.dc-author i { padding: 0 5px; border-radius: 4px; background: #5865f2; color: #fff; font-size: 11px; font-style: normal; font-weight: 600; }
+.dc-stack { display: grid; gap: 8px; min-width: 0; }
+.dc-box { display: grid; gap: 8px; max-width: 600px; padding: 16px; border: 1px solid var(--dc-line); border-radius: 8px; background: var(--dc-box); }
+.dc-box[data-accent] { border-left: 4px solid var(--dc-accent); }
+.dc-md h1 { margin: 4px 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
+.dc-md h2 { margin: 4px 0; font-size: 20px; font-weight: 700; line-height: 1.25; }
+.dc-md h3 { margin: 4px 0; font-size: 16px; font-weight: 700; }
+.dc-md small { display: block; color: var(--dc-dim); font-size: 13px; }
+.dc-md a { color: var(--dc-link); }
+.dc-md a:hover { text-decoration: underline; }
+.dc-md code, .dc-md pre { border-radius: 4px; background: var(--dc-code); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.dc-md code { padding: 1px 4px; }
+.dc-md pre { padding: 8px; white-space: pre-wrap; }
+.dc-md blockquote { padding-left: 12px; border-left: 4px solid var(--dc-line); }
+.dc-li { display: flex; gap: 8px; padding-left: 8px; }
+.dc-li > :first-child { flex: none; white-space: nowrap; }
+.dc-li > :last-child { min-width: 0; }
+.dc-mention { padding: 0 2px; border-radius: 3px; background: var(--dc-mention); color: var(--dc-mention-text); font-weight: 500; }
+.dc-spoiler { border-radius: 3px; background: var(--dc-dim); color: transparent; }
+.dc-spoiler:hover { background: var(--dc-code); color: inherit; }
+.dc-emoji { display: inline-block; width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit: contain; }
+.dc-sep { height: 1px; background: var(--dc-line); }
+.dc-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.dc-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 14px; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 500; }
+.dc-btn[data-style="1"] { background: #5865f2; }
+.dc-btn[data-style="2"], .dc-btn[data-style="5"] { background: var(--dc-grey); color: var(--dc-grey-text); }
+.dc-btn[data-style="3"] { background: #248046; }
+.dc-btn[data-style="4"] { background: #da373c; }
+.dc-section { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.dc-thumb { width: 80px; height: 80px; flex: none; border-radius: 8px; object-fit: cover; }
+.dc-gallery { display: grid; gap: 4px; overflow: hidden; max-width: 550px; border-radius: 8px; }
+.dc-gallery img { width: 100%; max-height: 320px; object-fit: cover; }
+.dc-missing { display: grid; place-items: center; min-height: 80px; border: 1px dashed var(--dc-line); border-radius: 8px; color: var(--dc-dim); font-size: 13px; }
+.blk { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.blk-head { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; font-weight: 600; }
+.blk-head > span { flex: 1; }
+.blk-body { display: grid; gap: 10px; padding: 12px; }
+.blk .blk { background: var(--bg); }
+
+/* Tailwind 4 leaves the arrow cursor on buttons. Anything that can be pressed shows the hand. */
+button:not(:disabled, [data-disabled], [aria-disabled="true"]),
+[role="button"]:not([data-disabled], [aria-disabled="true"]),
+[role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="radio"],
+a[href], select, summary, label:has(input[type="checkbox"], input[type="radio"]),
+input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"] { cursor: pointer; }

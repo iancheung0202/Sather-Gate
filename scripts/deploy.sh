@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-up() { docker compose up -d --build --force-recreate; }
+up() { docker compose up -d --build --force-recreate --remove-orphans; }
 
 ok() {
   sleep 20

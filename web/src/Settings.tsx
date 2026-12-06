@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type ClassRole, type DiscordRole } from "./api";
+import { api, type ClassRole, type DiscordRole, type FormSettings } from "./api";
+import { ContactTemplates } from "./Contact";
 import { useBrand } from "./brand";
 import { ACTIONS, keyLabel, resetKeys, setAutoAdvance, setKey, setTheme, usePrefs, type Action, type Theme } from "./prefs";
-import { Button, cx, inputClass, useToast } from "./ui";
+import { areaClass, Button, cx, inputClass, Labeled, SaveSection, useToast } from "./ui";
 
 export function Settings() {
   const brand = useBrand();
   const roles = useQuery({ queryKey: ["class-roles"], queryFn: api.classRoles });
+  const site = useQuery({ queryKey: ["settings"], queryFn: api.settings });
   return (
     <div className="panel">
       <h2 className="group-title">Personal, saved on this device only</h2>
@@ -17,6 +19,8 @@ export function Settings() {
       <h2 className="group-title">Site-wide, for all staff</h2>
       <NameAndLogo key={brand.name ? "loaded" : "loading"} />
       {roles.data && <ClassRoles saved={roles.data.roles} discord={roles.data.discord_roles} />}
+      {site.data && <VerificationForm saved={site.data.form} />}
+      <ContactTemplates />
     </div>
   );
 }
@@ -28,9 +32,9 @@ function Appearance() {
       <h2>Preferences</h2>
       <div className="flex items-center justify-between gap-3">
         <span>Theme</span>
-        <div role="radiogroup" aria-label="Theme" className="seg">
+        <div role="group" aria-label="Theme" className="seg">
           {(["system", "light", "dark"] as Theme[]).map((t) => (
-            <button key={t} type="button" role="radio" aria-checked={prefs.theme === t} onClick={() => setTheme(t)}>
+            <button key={t} type="button" aria-pressed={prefs.theme === t} onClick={() => setTheme(t)}>
               {t}
             </button>
           ))}
@@ -74,7 +78,7 @@ function Shortcuts() {
               aria-label={`Change the key for ${ACTIONS[a]}`}
               onClick={() => setListening(a)}
               className={cx(
-                "h-8 min-w-12 rounded-md border px-3 font-mono text-[13px] font-semibold",
+                "h-9 min-w-12 rounded-md border px-3 font-mono text-[13px] font-semibold",
                 listening === a ? "border-accent text-accent" : "border-line bg-sunken hover:border-muted",
               )}
             >
@@ -209,5 +213,58 @@ function ClassRoles({ saved, discord }: { saved: ClassRole[]; discord: DiscordRo
         {done && !dirty && <span className="muted">Saved.</span>}
       </div>
     </section>
+  );
+}
+
+const prefilled = (f: FormSettings, username: string) => (f.url && f.entry ? `${f.url}?usp=pp_url&entry.${f.entry}=${encodeURIComponent(username)}` : "");
+
+function VerificationForm({ saved }: { saved: FormSettings }) {
+  const client = useQueryClient();
+  const [link, setLink] = useState(prefilled(saved, "discord_username_here"));
+  const [reply, setReply] = useState(saved.reply);
+  const [button, setButton] = useState(saved.button);
+  const dirty = link.trim() !== prefilled(saved, "discord_username_here") || reply !== saved.reply || button !== saved.button;
+
+  return (
+    <SaveSection
+      title="Verification form"
+      hint="A Verify button on a Discord message answers privately, only to the person who pressed it, with a link to the Google Form that already has their Discord username typed in. Add the button to a message on the Messages page."
+      dirty={dirty}
+      valid={!!reply.trim() && !!button.trim()}
+      why={!reply.trim() ? "Write the private reply first" : "The button needs a label"}
+      onSave={async () => {
+        const res = await api.saveSettings("form", { link: link.trim(), reply, button });
+        client.setQueryData(["settings"], res);
+        setReply(res.form.reply);
+        setButton(res.form.button);
+        setLink(prefilled(res.form, "discord_username_here"));
+      }}
+    >
+      <Labeled
+        label="Prefilled link"
+        hint={
+          <>
+            In Google Forms, open the menu and choose <b>Get pre-filled link</b>, type anything in the Discord username question only, and paste the link here. Only the form address and that one question are kept.
+          </>
+        }
+      >
+        <input value={link} maxLength={600} inputMode="url" onChange={(e) => setLink(e.target.value)} className={inputClass} />
+      </Labeled>
+      {!saved.url && <p className="rounded-md bg-warn/10 px-3 py-2 text-warn">No form is saved yet. Until one is, a Verify button tells people the form is not set up.</p>}
+      {saved.url && !dirty && (
+        <p className="muted">
+          <a href={prefilled(saved, "oski.bear")} target="_blank" rel="noreferrer" className="font-medium text-accent underline">
+            Test the form
+          </a>{" "}
+          It opens as it would for a student called oski.bear, so you can check the username lands in the right question.
+        </p>
+      )}
+      <Labeled label="Private reply">
+        <textarea rows={2} maxLength={500} value={reply} onChange={(e) => setReply(e.target.value)} className={areaClass} />
+      </Labeled>
+      <Labeled label="Text on the link button">
+        <input value={button} maxLength={80} onChange={(e) => setButton(e.target.value)} className={inputClass} />
+      </Labeled>
+    </SaveSection>
   );
 }
