@@ -1,90 +1,27 @@
-# Sather Gate Discord Bot
+# Sather Gate
 
-> ⚠️ This project is **private and not intended for public or self-use**. It is open-sourced solely for **transparency, education, and portfolio display purposes**. The codebase is tightly coupled to UC Berkeley's Discord server infrastructure, Google Cloud configuration, and internal workflows. Running your own instance would require significant adaptation and is not supported.
->
-> If you discover a security vulnerability, please report it privately by emailing **iancheung@berkeley.edu**.
+Sather Gate is the staff dashboard and helper bot behind the UC Berkeley Discord server. Students ask to be verified through a Google Form, staff check each submission against student records on the dashboard, and the bot gives the roles, welcomes the student and looks after a few other jobs in the server.
 
-A full-stack Discord verification dashboard built for the UC Berkeley Discord server. Combines a FastAPI backend, a Discord bot, and a React dashboard to streamline the verification workflow for thousands of students.
+This project is **private and not intended for public or self-use**. It is open-sourced solely for **transparency, education, and portfolio display purposes**. The codebase is tightly coupled to UC Berkeley's Discord server infrastructure, Google Cloud configuration, and internal workflows. Running your own instance would require significant adaptation and is not supported.
 
-## Features
+> If you discover a security vulnerability, please do not open a public issue for a security problem. Email **iancheung@berkeley.edu** and I will answer as soon as I can.
 
-### Verification Workflow
-- **Google OAuth 2.0 login**: restricted to an email allowlist; session tokens stored in HTTP-only, secure, same-site cookies with 1-hour expiry
-- **Live Google Sheets integration**: reads form submissions directly from a Google Sheet (including cell background colors) and writes back color-coded statuses, notes, Discord usernames, and Discord IDs in real time via the Sheets API
-- **Pages**: Verify, People (who may log in), Databases (linked sheets) and Settings. Settings keeps personal choices (theme, shortcuts, saved in the browser) apart from site-wide ones (name and logo, saved on the server for all staff)
-- **Two-column Verify tab**: left panel for entry navigation and actions, right panel for searching linked student databases
-- **Multi-directional entry navigation**: next/previous, jump to next/previous unverified (with wrap-around), direct index input, and full-text search across all entry fields
-- **One-click color-coding**: mark entries as Verified (green), Not Found (yellow), or Banned (red) with a single click; colors sync instantly to the Google Sheet and are preserved across page loads
-- **Annotation system**: add and edit notes on any entry; edit Discord usernames in a dialog
-- **Auto-search on entry change**: navigating to a submission automatically searches the student database by email
-- **Auto-advance mode**: after marking an entry, automatically advances to the next unverified submission
-- **Keyboard shortcut system**: 8 default shortcuts for navigation and actions, fully configurable per person with click-to-rebind and localStorage persistence
-- **Smart role pre-selection**: the verification modal parses the entry's graduating class field, extracts the year, detects transfer status, and pre-selects the matching Discord role in the dropdown
+## Tech
 
-### Student Database Search
-- **Cross-file search**: searches across all linked Google Sheets and CSV files simultaneously; all columns searched via case-insensitive substring match
-- **Syntax-highlighted results**: matches highlighted with yellow `<mark>` tags in results tables
-- **Collapsible file groups**: results grouped by source file with accordion-style toggles; each group shows row count and last-synced timestamp
-
-### Live Google Sheet Management
-- **Link new sheets**: add new Google Sheets via URL; downloads and converts to CSV using Google Drive API (supports both native Sheets and XLSX); automatically reloads all databases
-- **Rename and unlink**: manage linked sheets directly from the dashboard with confirmation dialogs
-- **Sheet manifest**: tracks all linked sheets with metadata (sheet ID, tab name, upload timestamp); persisted in `manifest.json`
-
-### Discord Integration
-- **Profile lookup**: fetches high-resolution avatar (with decoration overlay), display name, canonical username, account creation date, server join date, and existing class roles
-- **Role assignment**: assigns the main verified role plus a class-specific role (name and Discord role are edited in Settings; defaults are Class of 2023–2030, Transfer classes, Grad & Professional, UCEAP); automatically removes any previous class role to prevent duplicates
-- **Canonical username auto-correction**: if the submitted Discord username differs from the actual one, silently updates the Google Sheet
-- **Welcome automation**: sends students an embed containing server links and three action links; optional public welcome message in `#all-class-chat`
-
-### Voice Channel Rule Enforcement
-- **Automated consent flow**: when a user joins the designated voice channel, the bot posts an interactive rules embed with a 5-minute timed "I agree" button
-- **Persistent whitelist**: consent stored in a local SQLite database so approved users don't see the prompt again
-- **Auto-kick on timeout**: users who don't agree within 5 minutes are moved out of the voice channel
-
-### Security
-- **Role management**: add or remove authorized admin emails from the dashboard; master admin is permanent and cannot be removed
-- **Self-removal prevention**: users cannot remove their own email from the allowlist
-- **Immediate session invalidation**: removing a user's email instantly invalidates all their active sessions
-- **Google OAuth 2.0 token verification**: ID tokens verified via `google.oauth2.id_token.verify_oauth2_token`
-- **IP-based rate limiting**: 120 requests/minute for search and updates; 5 login attempts per 5 minutes with a 15-minute lockout
-- **Referer header validation**: login endpoint restricted to requests from the legitimate domain
-- **Same-origin writes**: POST and DELETE requests from any other origin are refused
-- **No third-party code**: the page is built into the image and served by the app; the only outside script is Google Sign-In
-- **Security headers**: HSTS (2-year preload), CSP (scripts from this site and Google Sign-In only, no inline scripts), X-Frame-Options DENY, X-Content-Type-Options nosniff, strict Referrer-Policy, Permissions-Policy
-- **Request body size limit**: 10 MB maximum; enforced via middleware
-- **Path traversal prevention**: filename sanitization on sheet delete/rename
-- **Role name whitelist**: Discord role assignment restricted to the class roles configured in Settings (the original 15 by default)
-- **Session cleanup**: expired sessions removed in-memory every 5 minutes
-
-## Dashboard
-
-The dashboard lives in `web/` (React, TypeScript, Vite, Tailwind, react-aria-components, TanStack Query) and talks to the FastAPI routes in `main.py`. The Dockerfile builds it and the app serves it from `WEB_DIST`. Colours are defined once in `web/src/index.css`. The shell (fixed sidebar, page header, rail on tablets, menu on phones) and the Settings sections follow proctor-suite.
-
-To work on it: run `python main.py`, then `npm install` and `npm run dev` in `web/` and open http://localhost:3000.
-
-Pages: Verify, People, Databases, Messages, Bot, Instagram, Analytics, Settings. The rules every screen follows are in [`docs/design.md`](docs/design.md).
-
-### Verify button and contacting students
-- **Verify button**: a button on any message built on the Messages page. Pressing it answers privately with the institutional Google Form, the person's Discord username already typed in. Paste the form's pre-filled link once in Settings; only the form address and the question are kept. No Discord ID is collected.
-- **Contact**: on a submission, staff can message the student through the bot. When the Discord account is unknown or does not accept messages, a Gmail draft opens instead, addressed and filled in, sent from the staff member's own account. The site sends no email itself. Message texts are not logged; only that a message was sent, to whom and by whom.
-- **Templates**: saved starting points for both, edited in Settings.
-
-### Messages
-A block editor for the bot's Components V2 messages (box, text, images, text with side image or button, buttons, divider) with a Discord-style preview and a JSON view of exactly what is sent. Messages can be posted to a channel, loaded back from a Discord link and changed in place, and saved as templates. Mentions never ping unless staff tick the box, and `@everyone` and `@here` never do.
-
-### Bot and Instagram
-- **Bot**: connection status, and the welcome message, welcome post and voice channel rules that used to be written in the code.
-- **Instagram**: the feed check runs inside the bot (there is no second container). The feed link, the channel's webhook, the interval and an on/off switch are on the Instagram page. The webhook is never sent back to the browser in full. Until they are saved there, `INSTAGRAM_FEED_URL` and `DISCORD_WEBHOOK_URL` from `.env` are used, and the last post recorded in `last_post.txt` is honoured, so nothing is posted twice.
-
-### Analytics
-Outcomes per day and per staff member, Verify button presses, usernames that could not be found, messages sent and not delivered, welcome messages, Instagram posts, a scan of message activity in the server, and system health (bot, Google Sheets, feed, memory, uptime). Events hold a kind, a time and the staff email, never student details, and are deleted after 400 days.
-
-### Storage
-Settings, templates and events live in `data/panel.db` (SQLite, created on first start). Back it up together with `data/students.db` and `manifest.json`.
+- Python 3.10 with [FastAPI](https://fastapi.tiangolo.com) and [discord.py](https://discordpy.readthedocs.io) 2.6, in one process
+- React 19, TypeScript, Vite, Tailwind CSS 4, react-aria-components and TanStack Query for the dashboard
+- Google Sign-In for login, and the Google Sheets and Drive APIs for submissions and student records
+- SQLite for student records, settings, templates and events
+- Docker Compose in production, deployed by GitHub Actions
 
 ## Deployment
 
-Every push to `main` is deployed by the `deploy` job in `.github/workflows`. It connects to the server over SSH, pulls `main` and runs `scripts/deploy.sh`, which rebuilds and restarts the containers, checks they stay up and goes back to the last good commit if they do not.
+Every push to `main` is deployed by the `deploy` job via Github Workflows. It connects to the server over SSH, pulls `main` and runs `scripts/deploy.sh`, which rebuilds and restarts the container.
 
-The job needs three repository secrets: `VPS_SSH_KEY` (private key that is only allowed to deploy), `VPS_HOST` (`user@host`) and `VPS_KNOWN_HOSTS` (the server's host key line). To deploy by hand, run `scripts/deploy.sh` on the server.
+## License 
+
+All rights reserved. The code is public so people can read it and send pull requests, but please don't run, copy or reuse it without asking me first. The details are in [LICENSE](LICENSE).
+
+Built and maintained by [Ian Cheung](https://iancheung.dev) for the UC Berkeley Discord server. This project is run by students and is not an official service of the University of California, Berkeley.
+
+*Copyright (c) 2026 Ian Cheung.*
