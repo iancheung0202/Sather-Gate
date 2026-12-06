@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleCheck, Info, Loader2, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleAlert, CircleCheck, Info, Loader2, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   Button as AriaButton,
@@ -165,6 +165,7 @@ export const areaClass =
 
 export const when = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+export const selectClass = "h-9 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25";
 export const inputClass =
   "h-9 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-sm text-text outline-none placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/25";
 
@@ -251,5 +252,34 @@ export function IndexInput({ value, max, onChange, label = "Entry number" }: { v
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       className="h-9 w-14 rounded-md border border-line bg-surface px-2 text-center text-sm tabular-nums text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
     />
+  );
+}
+
+/** First, previous, a page box, next and last, under a long list. */
+export function Pager({ page, pages, onChange }: { page: number; pages: number; onChange: (page: number) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-2 p-3">
+      <div className="flex gap-1">
+        <Tip label="First page">
+          <Button aria-label="First page" icon={<ChevronsLeft size={20} />} isDisabled={page <= 1} onPress={() => onChange(1)} />
+        </Tip>
+        <Tip label="Previous page">
+          <Button aria-label="Previous page" icon={<ChevronLeft size={20} />} isDisabled={page <= 1} onPress={() => onChange(page - 1)} />
+        </Tip>
+      </div>
+      <div className="flex items-center gap-2 text-sm text-muted">
+        <span className="max-sm:hidden">Page</span>
+        <IndexInput label="Page number" value={Math.min(page, pages)} max={pages} onChange={onChange} />
+        <span className="whitespace-nowrap tabular-nums">of {pages}</span>
+      </div>
+      <div className="flex gap-1">
+        <Tip label="Next page">
+          <Button aria-label="Next page" icon={<ChevronRight size={20} />} isDisabled={page >= pages} onPress={() => onChange(page + 1)} />
+        </Tip>
+        <Tip label="Last page">
+          <Button aria-label="Last page" icon={<ChevronsRight size={20} />} isDisabled={page >= pages} onPress={() => onChange(pages)} />
+        </Tip>
+      </div>
+    </div>
   );
 }

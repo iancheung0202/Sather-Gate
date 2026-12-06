@@ -133,6 +133,8 @@ async def init_bot():
             view.add_item(discord.ui.Button(label=form["button"], url=link, style=discord.ButtonStyle.link))
             await interaction.response.send_message(form["reply"], view=view, ephemeral=True)
             panel.record("verify_click")
+            joined = getattr(interaction.user, "joined_at", None)
+            panel.record_press(interaction.user.id, interaction.user.name, interaction.channel_id, int(joined.timestamp()) if joined else None)
 
         @client.event
         async def on_app_command_completion(interaction, command):

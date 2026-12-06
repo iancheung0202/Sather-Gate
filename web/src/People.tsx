@@ -1,8 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, GraduationCap, Plus, Search } from "lucide-react";
+import { AtSign, ChevronRight, GraduationCap, Plus, Search } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
-import { Avatar, Button, Card, cx, Highlight, IndexInput, inputClass, Sheet, Spinner, Tip, useToast } from "./ui";
+import { Avatar, Button, Card, cx, Highlight, inputClass, Pager, selectClass, Sheet, Spinner, useToast } from "./ui";
 
 const VERIFIED = "#d9ead3";
 
@@ -156,7 +156,6 @@ function Members({ onOpen }: { onOpen: (row: number) => void }) {
     staleTime: 0,
   });
   const pages = data?.pages ?? 1;
-  const selectClass = "h-9 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25";
   return (
     <Card title="Verified members" aside={data ? <span className="muted text-[13px] tabular-nums">{term ? `${data.matches.toLocaleString()} of ${data.total.toLocaleString()}` : data.total.toLocaleString()}</span> : undefined}>
       <div className="flex flex-wrap gap-2 border-b border-line-soft p-3">
@@ -222,29 +221,7 @@ function Members({ onOpen }: { onOpen: (row: number) => void }) {
               </li>
             ))}
           </ul>
-          <div className="flex items-center justify-between gap-2 p-3">
-            <div className="flex gap-1">
-              <Tip label="First page">
-                <Button aria-label="First page" icon={<ChevronsLeft size={20} />} isDisabled={page <= 1} onPress={() => setPage(1)} />
-              </Tip>
-              <Tip label="Previous page">
-                <Button aria-label="Previous page" icon={<ChevronLeft size={20} />} isDisabled={page <= 1} onPress={() => setPage(page - 1)} />
-              </Tip>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <span className="max-sm:hidden">Page</span>
-              <IndexInput label="Page number" value={Math.min(page, pages)} max={pages} onChange={setPage} />
-              <span className="whitespace-nowrap tabular-nums">of {pages}</span>
-            </div>
-            <div className="flex gap-1">
-              <Tip label="Next page">
-                <Button aria-label="Next page" icon={<ChevronRight size={20} />} isDisabled={page >= pages} onPress={() => setPage(page + 1)} />
-              </Tip>
-              <Tip label="Last page">
-                <Button aria-label="Last page" icon={<ChevronsRight size={20} />} isDisabled={page >= pages} onPress={() => setPage(pages)} />
-              </Tip>
-            </div>
-          </div>
+          <Pager page={page} pages={pages} onChange={setPage} />
         </>
       )}
     </Card>

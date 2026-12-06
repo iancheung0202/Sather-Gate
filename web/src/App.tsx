@@ -169,7 +169,7 @@ export function App() {
         {path === "/instagram" && <Instagram />}
         <Suspense fallback={<Spinner label="Loading" />}>
           {path === "/messages" && <Messages />}
-          {path === "/analytics" && <Analytics />}
+          {path === "/analytics" && <Analytics onOpen={(row) => (setOpenRow(row), go("/"))} />}
         </Suspense>
         {path === "/settings" && <Settings />}
       </main>

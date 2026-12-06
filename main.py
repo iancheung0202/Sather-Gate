@@ -1209,7 +1209,7 @@ async def set_class_roles(request: Request):
     return {"roles": clean}
 
 
-app.include_router(panel.build(staff))
+app.include_router(panel.build(staff, entries_body))
 
 # The dashboard is a single page app: hashed files under /assets, every other path is the page itself.
 app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets", check_dir=False), name="assets")

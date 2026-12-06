@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { api, type Activity, type Analytics as Data } from "./api";
-import { Button, cx, inputClass, Spinner, useToast, when } from "./ui";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Check, ChevronRight, CircleDashed, Hourglass, Play, Search, SearchX, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, type Activity, type Analytics as Data, type Presser, type Stage } from "./api";
+import { Button, cx, Highlight, inputClass, Pager, selectClass, Spinner, useToast, when } from "./ui";
 
 const RANGES = [7, 30, 90] as const;
 const useData = (days: number) =>
@@ -39,7 +39,7 @@ function duration(seconds: number) {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 
-export function Analytics() {
+export function Analytics({ onOpen }: { onOpen: (row: number) => void }) {
   const [days, setDays] = useState<number>(30);
   const { data, isLoading } = useData(days);
   if (isLoading || !data) return <Spinner label="Loading analytics" />;
@@ -90,6 +90,7 @@ export function Analytics() {
       </div>
 
       <ServerActivity data={data} />
+      <VerifyButton days={days} onOpen={onOpen} />
     </div>
   );
 }
@@ -326,7 +327,7 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Ranked({ title, items }: { title: string; items: { name: string; value: number }[] }) {
+function Ranked({ title, items }: { title: string; items: { name: string; value: number; note?: string }[] }) {
   const max = Math.max(1, ...items.map((i) => i.value));
   return (
     <div className="grid content-start gap-1.5">
@@ -336,10 +337,151 @@ function Ranked({ title, items }: { title: string; items: { name: string; value:
           <li key={i.name} className="relative flex justify-between gap-3 px-2 py-1">
             <span className="absolute inset-y-0 left-0 rounded-sm bg-accent/12" style={{ width: `${(i.value / max) * 100}%` }} />
             <span className="relative min-w-0 truncate">{i.name}</span>
-            <span className="relative tabular-nums text-muted">{i.value.toLocaleString()}</span>
+            <span className="relative tabular-nums text-muted">
+              {i.value.toLocaleString()}
+              {i.note && ` (${i.note})`}
+            </span>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+const STAGES: Record<Stage, { label: string; icon: LucideIcon; tone: string }> = {
+  none: { label: "Did not submit", icon: CircleDashed, tone: "text-muted" },
+  waiting: { label: "Waiting for staff", icon: Hourglass, tone: "text-text" },
+  not_found: { label: "Not found", icon: SearchX, tone: "text-warn" },
+  banned: { label: "Banned", icon: Ban, tone: "text-bad" },
+  verified: { label: "Verified", icon: Check, tone: "text-ok" },
+};
+
+function span(seconds: number) {
+  if (seconds < 60) return "under a minute";
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 86400 * 2) return `${Math.round(seconds / 3600)} h`;
+  return `${Math.round(seconds / 86400)} days`;
+}
+
+/** Who pressed the Verify button, and how far each of them got afterwards. */
+function VerifyButton({ days, onOpen }: { days: number; onOpen: (row: number) => void }) {
+  const [q, setQ] = useState("");
+  const [term, setTerm] = useState("");
+  const [stage, setStage] = useState("");
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const t = setTimeout(() => (setTerm(q.trim()), setPage(1)), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  useEffect(() => setPage(1), [days]);
+  const { data, error, isFetching } = useQuery({
+    queryKey: ["presses", days, term, stage, page],
+    queryFn: () => api.presses(days, term, stage, page),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60000,
+  });
+  const submitted = data ? data.pressed - data.stages.none : 0;
+  const share = (n: number) => (data?.pressed ? `${Math.round((n / data.pressed) * 100)}%` : "");
+  return (
+    <section className="sect">
+      <h2>Verify button</h2>
+      <p className="muted">Everyone who pressed the Verify button in the last {days} days, and how far they got. A press is matched to a submission by Discord account, and is kept for 400 days.</p>
+      {error ? (
+        <p className="text-sm text-bad">{(error as Error).message}</p>
+      ) : !data ? (
+        <Spinner label="Loading" />
+      ) : !data.pressed ? (
+        <p className="muted border-t border-line-soft pt-4">Nobody has pressed the Verify button in this period. Presses made before this list was added were only counted, so they are not here.</p>
+      ) : (
+        <div className="grid gap-5 border-t border-line-soft pt-4">
+          <div className="grid gap-5 md:grid-cols-2">
+            <Ranked
+              title="How far they got"
+              items={[
+                { name: "Pressed the button", value: data.pressed },
+                { name: "Submitted the form", value: submitted, note: share(submitted) },
+                { name: "Verified", value: data.stages.verified, note: share(data.stages.verified) },
+              ]}
+            />
+            <div className="grid grid-cols-2 content-start gap-3">
+              <Fact label="Did not submit" value={`${data.stages.none.toLocaleString()}${data.pressed ? ` (${share(data.stages.none)})` : ""}`} />
+              <Fact label="Waiting for staff" value={data.stages.waiting.toLocaleString()} />
+              <Fact label="From joining to pressing" value={data.typical_wait == null ? "–" : span(data.typical_wait)} />
+              <Fact label="Presses in total" value={data.presses.toLocaleString()} />
+            </div>
+          </div>
+          {data.sources.length > 1 && <Ranked title="Where they pressed" items={data.sources.map((s) => ({ name: s.channel ? `#${s.channel}` : "Unknown channel", value: s.count }))} />}
+          <div className="overflow-hidden rounded-md border border-line">
+            <div className="flex flex-wrap gap-2 border-b border-line-soft p-3">
+              <label className="relative block min-w-0 flex-1 basis-56">
+                <Search size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden />
+                <input type="search" aria-label="Search by Discord username or ID" placeholder="Search by Discord username or ID" value={q} onChange={(e) => setQ(e.target.value)} className={inputClass + " pl-10"} />
+              </label>
+              <select aria-label="Show" value={stage} onChange={(e) => (setStage(e.target.value), setPage(1))} className={selectClass + " max-sm:flex-1"}>
+                <option value="">Everyone ({data.pressed.toLocaleString()})</option>
+                {(Object.keys(STAGES) as Stage[]).map((s) => (
+                  <option key={s} value={s}>
+                    {STAGES[s].label} ({data.stages[s].toLocaleString()})
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!data.matches ? (
+              <p className="muted p-4 text-sm">{term ? `Nobody who pressed the button matches "${term}".` : "Nobody in this group."}</p>
+            ) : (
+              <>
+                <ul className={cx("transition-opacity", isFetching && "opacity-60")}>
+                  {data.people.map((p) => (
+                    <li key={p.user_id} className="border-b border-line-soft">
+                      {p.row_index != null ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpen(p.row_index!)}
+                          aria-label={`Open ${p.username}'s submission on the Verify page`}
+                          className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm outline-none hover:bg-sunken focus-visible:bg-sunken"
+                        >
+                          <Person p={p} term={term} />
+                          <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-3 px-4 py-2 text-sm">
+                          <Person p={p} term={term} />
+                          <span className="w-[18px] shrink-0" />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <Pager page={data.page} pages={data.pages} onChange={setPage} />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Person({ p, term }: { p: Presser; term: string }) {
+  const { label, icon: Icon, tone } = STAGES[p.stage];
+  const wait = p.joined_at && p.first >= p.joined_at ? `, ${span(p.first - p.joined_at)} after joining` : "";
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
+      <span className="min-w-0 flex-1 max-sm:w-full">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <b className="max-w-[70%] shrink-0 truncate font-medium"><Highlight text={p.username} query={term} /></b>
+          <span className="muted truncate text-[13px] tabular-nums"><Highlight text={p.user_id} query={term} /></span>
+        </span>
+        <span className="muted mt-0.5 block text-[13px]">
+          {p.presses > 1 ? "First pressed" : "Pressed"} {when(p.first)}
+          {p.channel && ` in #${p.channel}`}
+          {wait}
+          {p.presses > 1 && `. Pressed ${p.presses} times, last ${when(p.last)}`}
+        </span>
+      </span>
+      <span className={cx("flex shrink-0 items-center gap-1.5 rounded-full bg-sunken px-2.5 py-1 text-xs font-medium", tone)}>
+        <Icon size={14} aria-hidden /> {label}
+      </span>
+    </span>
   );
 }

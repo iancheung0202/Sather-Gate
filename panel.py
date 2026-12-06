@@ -97,9 +97,14 @@ def conn() -> sqlite3.Connection:
                 actor TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts);
             CREATE TABLE IF NOT EXISTS members (user_id TEXT PRIMARY KEY, role TEXT NOT NULL, at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS presses (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user_id TEXT NOT NULL, username TEXT NOT NULL,
+                channel_id TEXT NOT NULL DEFAULT '', joined_at INTEGER);
+            CREATE INDEX IF NOT EXISTS presses_ts ON presses (ts);
             """
         )
-        _conn.execute("DELETE FROM events WHERE ts < ?", (int(time.time()) - EVENT_DAYS * 86400,))
+        old = int(time.time()) - EVENT_DAYS * 86400
+        _conn.execute("DELETE FROM events WHERE ts < ?", (old,))
+        _conn.execute("DELETE FROM presses WHERE ts < ?", (old,))
     return _conn
 
 
@@ -137,6 +142,68 @@ def record(kind: str, actor: str = "", detail: str = "") -> None:
             conn().execute("INSERT INTO events (ts, kind, actor, detail) VALUES (?, ?, ?, ?)", (int(time.time()), kind, actor, detail[:300]))
     except Exception as e:
         logger.error(f"Could not record {kind}: {e}")
+
+
+def record_press(user_id: int, username: str, channel_id: Any, joined_at: Optional[int]) -> None:
+    """Note who pressed the Verify button, where and when, so staff can see who started verifying and never finished."""
+    try:
+        with _lock:
+            conn().execute(
+                "INSERT INTO presses (ts, user_id, username, channel_id, joined_at) VALUES (?, ?, ?, ?, ?)",
+                (int(time.time()), str(user_id), username[:40], str(channel_id or ""), joined_at),
+            )
+    except Exception as e:
+        logger.error(f"Could not record a Verify button press: {e}")
+
+
+# How far someone who pressed the Verify button got, from the colour staff gave their submission. Later in the list wins.
+STAGES = ("none", "waiting", "not_found", "banned", "verified")
+STAGE_OF = {"#fff2cc": 2, "#f4cccc": 3, "#d9ead3": 4}
+
+
+def press_report(entries: List[Dict[str, Any]], days: int, q: str, stage: str, page: int, limit: int) -> Dict[str, Any]:
+    """Everyone who pressed the Verify button in the period, newest first, each with how far their submission got."""
+    with _lock:
+        rows = conn().execute("SELECT user_id, username, ts, channel_id, joined_at FROM presses WHERE ts >= ? ORDER BY ts", (int(time.time()) - days * 86400,)).fetchall()
+    people: Dict[str, Dict[str, Any]] = {}
+    for user_id, username, ts, channel_id, joined_at in rows:
+        person = people.setdefault(user_id, {"user_id": user_id, "first": ts, "presses": 0})
+        person["presses"] += 1
+        person.update(username=username, last=ts, channel_id=channel_id, joined_at=joined_at)
+    # Submissions are matched by Discord ID where staff have looked one up, and by the username the form was filled in with otherwise.
+    best: Dict[str, tuple] = {}
+    for e in entries:
+        rank = STAGE_OF.get((e.get("background_color") or "").lower(), 1)
+        for key in (e["discord_user_id"], "@" + e["discord_username"].lower()):
+            if len(key) > 1 and rank > best.get(key, (0, 0))[0]:
+                best[key] = (rank, e["row_index"])
+    names = {c["id"]: c["name"] for c in bot.list_channels()}
+    waits, sources = [], {}
+    for person in people.values():
+        rank, row = max(best.get(person["user_id"], (0, None)), best.get("@" + person["username"].lower(), (0, None)), key=lambda found: found[0])
+        channel = names.get(person.pop("channel_id"), "")
+        person.update(stage=STAGES[rank], row_index=row, channel=channel)
+        sources[channel] = sources.get(channel, 0) + 1
+        if person["joined_at"] and person["first"] >= person["joined_at"]:
+            waits.append(person["first"] - person["joined_at"])
+    waits.sort()
+    everyone = sorted(people.values(), key=lambda person: -person["last"])
+    q = q.strip().lower().lstrip("@")
+    found = [person for person in everyone if (not stage or person["stage"] == stage) and (not q or q in person["username"].lower() or q in person["user_id"])]
+    pages = max(1, -(-len(found) // limit))
+    page = max(1, min(page, pages))
+    return {
+        "days": days,
+        "presses": len(rows),
+        "pressed": len(everyone),
+        "stages": {name: sum(person["stage"] == name for person in everyone) for name in STAGES},
+        "typical_wait": waits[len(waits) // 2] if waits else None,
+        "sources": sorted(({"channel": name, "count": n} for name, n in sources.items()), key=lambda s: -s["count"]),
+        "matches": len(found),
+        "page": page,
+        "pages": pages,
+        "people": found[(page - 1) * limit : page * limit],
+    }
 
 
 def remember_picture(email: str, url: Any) -> None:
@@ -195,7 +262,7 @@ def public_feed(url: str) -> bool:
         return False
 
 
-def build(staff: Callable) -> APIRouter:
+def build(staff: Callable, entries: Callable) -> APIRouter:
     router = APIRouter()
 
     async def body(request: Request) -> Dict[str, Any]:
@@ -438,6 +505,13 @@ def build(staff: Callable) -> APIRouter:
             "activity": get("activity"),
             "activity_running": activity_task is not None and not activity_task.done(),
         }
+
+    @router.get("/analytics/presses")
+    async def presses(days: int = 30, q: str = "", stage: str = "", page: int = 1, limit: int = 25, email: str = Depends(staff)):
+        if (stage and stage not in STAGES) or len(q) > 100:
+            raise HTTPException(status_code=400, detail="Invalid request")
+        rows = json.loads(await entries())
+        return await asyncio.to_thread(press_report, rows, max(1, min(days, EVENT_DAYS)), q, stage, page, max(1, min(limit, 100)))
 
     activity_task: Optional[asyncio.Task] = None
 

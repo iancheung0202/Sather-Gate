@@ -94,6 +94,14 @@ export type Analytics = {
   activity_running: boolean;
 };
 
+export type Stage = "none" | "waiting" | "not_found" | "banned" | "verified";
+/** Someone who pressed the Verify button. `row_index` is their submission, when one matches their Discord account. */
+export type Presser = { user_id: string; username: string; presses: number; first: number; last: number; joined_at: number | null; channel: string; stage: Stage; row_index: number | null };
+export type Presses = {
+  days: number; presses: number; pressed: number; stages: Record<Stage, number>; typical_wait: number | null;
+  sources: { channel: string; count: number }[]; matches: number; page: number; pages: number; people: Presser[];
+};
+
 type Ok = { success: boolean; message?: string; error?: string };
 
 export const api = {
@@ -139,6 +147,8 @@ export const api = {
   instagram: () => call<{ state: FeedState; posts: { ts: number; link: string }[] }>("GET", "/instagram/state"),
   checkFeed: () => call<{ result: string; state: FeedState }>("POST", "/instagram/check"),
   analytics: (days: number) => call<Analytics>("GET", `/analytics/data?days=${days}`),
+  presses: (days: number, q: string, stage: string, page: number) =>
+    call<Presses>("GET", `/analytics/presses?${new URLSearchParams({ days: String(days), q, stage, page: String(page) })}`),
   runActivity: (days: number) => call<{ started: boolean }>("POST", "/analytics/activity", { days }),
   renameSheet: (filename: string, newName: string) => call<Ok>("POST", "/rename-sheet", { filename, newName }),
 };
