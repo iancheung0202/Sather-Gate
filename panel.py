@@ -180,8 +180,19 @@ def text(data: Dict[str, Any], key: str, limit: int, required: bool = False) -> 
     return value.strip()
 
 
-def masked(url: str) -> str:
-    return f"{url.rsplit('/', 1)[0]}/…{url[-4:]}" if url else ""
+def public_feed(url: str) -> bool:
+    """A feed link: like public_https, and also plain http or a public IP address, since self-hosted feed bridges use both."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.scheme not in ("http", "https") or not host or parts.username or len(url) > 500 or re.search(r"\s", url):
+            return False
+        try:
+            return ipaddress.ip_address(host).is_global
+        except ValueError:
+            return "." in host and not host.endswith((".local", ".internal", ".localhost"))
+    except ValueError:
+        return False
 
 
 def build(staff: Callable) -> APIRouter:
@@ -204,7 +215,7 @@ def build(staff: Callable) -> APIRouter:
             "form": get("form"),
             "welcome": get("welcome"),
             "voice": get("voice"),
-            "instagram": {**insta, "webhook_url": masked(insta["webhook_url"]), "has_webhook": bool(insta["webhook_url"])},
+            "instagram": {**insta, "has_webhook": bool(insta["webhook_url"])},
         }
 
     @router.get("/settings/all")
@@ -268,8 +279,8 @@ def build(staff: Callable) -> APIRouter:
         old = get("instagram")
         feed, minutes, enabled = text(data, "feed_url", 500), data.get("minutes"), data.get("enabled")
         webhook = text(data, "webhook_url", 300) or old["webhook_url"]  # empty means "keep the one saved"
-        if feed and not public_https(feed):
-            raise HTTPException(status_code=400, detail="The feed must be an https link")
+        if feed and not public_feed(feed):
+            raise HTTPException(status_code=400, detail="The feed must be an http or https link to a public address")
         if webhook and not WEBHOOK.fullmatch(webhook):
             raise HTTPException(status_code=400, detail="That is not a Discord webhook link")
         if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 1440:
@@ -385,8 +396,22 @@ def build(staff: Callable) -> APIRouter:
     @router.get("/instagram/state")
     async def instagram(email: str = Depends(staff)):
         with _lock:
-            rows = conn().execute("SELECT ts, detail FROM events WHERE kind = 'instagram_post' ORDER BY ts DESC LIMIT 10").fetchall()
+            rows = conn().execute("SELECT ts, detail FROM events WHERE kind = 'instagram_post' ORDER BY ts DESC LIMIT 25").fetchall()
         return {"state": bot.feed_state, "posts": [{"ts": r[0], "link": r[1]} for r in rows]}
+
+    @router.post("/instagram/import")
+    async def instagram_import(email: str = Depends(staff)):
+        """List the posts the webhook already sent to its channel, read from Discord."""
+        try:
+            found = await bot.sent_posts()
+        except bot.BotError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        with _lock:
+            have = {r[0] for r in conn().execute("SELECT detail FROM events WHERE kind = 'instagram_post'").fetchall()}
+            new = [(ts, link) for ts, link in found if link not in have]
+            conn().executemany("INSERT INTO events (ts, kind, actor, detail) VALUES (?, 'instagram_post', '', ?)", new)
+        logger.info(f"{len(new)} earlier Instagram posts imported by {email}")
+        return {"added": len(new)}
 
     @router.post("/instagram/check")
     async def instagram_check(email: str = Depends(staff)):

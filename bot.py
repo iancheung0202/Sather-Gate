@@ -342,6 +342,8 @@ async def check_feed() -> str:
         timeout = aiohttp.ClientTimeout(total=20)
         async with aiohttp.ClientSession(timeout=timeout) as http:
             async with http.get(cfg["feed_url"]) as res:
+                if res.status == 429:
+                    raise BotError("Instagram is limiting how often the feed can be read (429)")
                 if res.status != 200:
                     raise BotError(f"The feed answered {res.status}")
                 raw = await res.content.read(2_000_000)
@@ -367,8 +369,47 @@ async def check_feed() -> str:
     except Exception as e:
         logger.error(f"Error checking the Instagram feed: {e}")
         result, ok = "The feed or the webhook could not be reached", False
-    feed_state.update(checked_at=int(time.time()), ok=ok, message=result)
+    feed_state.update(checked_at=int(time.time()), ok=ok, message=result, limited=feed_state.get("limited", 0) + 1 if "(429)" in result else 0)
     return result
+
+
+async def sent_posts() -> List[tuple]:
+    """(time, link) of each post the Instagram webhook has sent to its channel, from the last 300 messages there."""
+    import aiohttp
+
+    url = panel.get("instagram")["webhook_url"]
+    if not url:
+        raise BotError("Save the webhook first")
+    if not ready():
+        raise BotError("The bot is not connected to Discord")
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as http:
+            async with http.get(url) as res:
+                if res.status != 200:
+                    raise BotError(f"The webhook answered {res.status}")
+                hook = await res.json()
+        channel = guild.get_channel(int(hook["channel_id"])) or await guild.fetch_channel(int(hook["channel_id"]))
+        found, seen, unreadable = [], set(), 0
+        async for m in channel.history(limit=300):
+            if not m.webhook_id:
+                continue
+            link = re.search(r"https://\S+", m.content or "")
+            link = link.group(0) if link else next((e.url for e in m.embeds if e.url), None)
+            if not link:
+                unreadable += 1
+            elif link not in seen:
+                seen.add(link)
+                found.append((int(m.created_at.timestamp()), link))
+    except BotError:
+        raise
+    except discord.Forbidden:
+        raise BotError("The bot cannot read that channel. Give it View Channel and Read Message History there")
+    except Exception as e:
+        logger.error(f"Error reading earlier Instagram posts: {e}")
+        raise BotError("The channel could not be read")
+    if unreadable and not found:
+        raise BotError("Discord hides message text from the bot. Turn on Message Content Intent for it in the Discord Developer Portal, then try again")
+    return found
 
 
 async def feed_loop():
@@ -377,7 +418,11 @@ async def feed_loop():
         cfg = panel.get("instagram")
         if cfg["enabled"] and cfg["feed_url"] and cfg["webhook_url"]:
             await check_feed()
-        await asyncio.sleep(cfg["minutes"] * 60)
+        # Asking again right away only extends a rate limit: wait 5, 10, 20, then 30 minutes.
+        limited = feed_state.get("limited", 0)
+        wait = max(cfg["minutes"], min(30, 5 * 2 ** (limited - 1))) if limited else cfg["minutes"]
+        feed_state["next_at"] = int(time.time()) + wait * 60
+        await asyncio.sleep(wait * 60)
 
 
 async def get_user(username: str) -> Optional[discord.Member]:

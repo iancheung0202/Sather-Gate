@@ -2,6 +2,7 @@ import os
 import logging
 import time
 import asyncio
+import gzip
 import uuid
 import uvicorn
 import json
@@ -419,7 +420,7 @@ async def refresh_entries():
                 if rows is None or writes == entries_copy["writes"]:
                     break
             if rows is not None:
-                entries_copy.update(body=json.dumps(rows, separators=(",", ":")).encode(), at=time.time())
+                entries_copy.update(body=json.dumps(rows, separators=(",", ":")).encode(), at=time.time(), sent=None)
         task = entries_copy["task"] = asyncio.create_task(read())
     await asyncio.shield(task)
 
@@ -442,7 +443,7 @@ def patch_entry(row_index: int, **change):
         if row["row_index"] == row_index:
             row.update(change)
             break
-    entries_copy["body"] = json.dumps(rows, separators=(",", ":")).encode()
+    entries_copy.update(body=json.dumps(rows, separators=(",", ":")).encode(), sent=None)
 
 
 def fetch_rows_after(row_index: int) -> List[Dict[str, Any]]:
@@ -608,7 +609,13 @@ async def get_entries(request: Request):
     if rate_limited(ip, searches, SEARCH_MAX, SEARCH_WIN):
         raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
     body = await entries_body()
-    return Response(content=b'{"success":true,"entries":' + body + b"}", media_type="application/json")
+    headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        # Compressed once per change to the copy, off the event loop, then reused by every request.
+        if entries_copy.get("sent") is None:
+            entries_copy["sent"] = await asyncio.to_thread(gzip.compress, b'{"success":true,"entries":' + body + b"}", 6)
+        return Response(content=entries_copy["sent"], media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+    return Response(content=b'{"success":true,"entries":' + body + b"}", media_type="application/json", headers=headers)
 
 backfill: Dict[str, Any] = {"task": None}
 

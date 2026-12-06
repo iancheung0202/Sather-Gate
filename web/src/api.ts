@@ -73,7 +73,7 @@ export type Member = { row_index: number; name: string; email: string; discord_u
 export type BotStatus = {
   connected: boolean; guild_id?: string; name?: string; avatar?: string; guild?: string; members?: number; latency_ms?: number | null; online_since?: number; presence?: string; voice_channel?: string | null;
 };
-export type FeedState = { checked_at: number | null; ok: boolean | null; message: string };
+export type FeedState = { checked_at: number | null; ok: boolean | null; message: string; next_at?: number };
 export type Payload = { flags?: number; content?: string; embeds?: unknown[]; components?: Block[] };
 export type Block = { type: number; [key: string]: unknown };
 export type LoadedMessage = { payload: Payload; channel_id: string; message_id: string; editable: boolean };
@@ -135,6 +135,7 @@ export const api = {
   channels: () => call<{ channels: Channel[] }>("GET", "/bot/channels"),
   loadMessage: (link: string) => call<LoadedMessage>("POST", "/messages/load", { link }),
   sendMessage: (body: { payload: Payload; channel_id: string; message_id?: string; pings: boolean }) => call<{ link: string; message_id: string }>("POST", "/messages/send", body),
+  importPosts: () => call<{ added: number }>("POST", "/instagram/import"),
   instagram: () => call<{ state: FeedState; posts: { ts: number; link: string }[] }>("GET", "/instagram/state"),
   checkFeed: () => call<{ result: string; state: FeedState }>("POST", "/instagram/check"),
   analytics: (days: number) => call<Analytics>("GET", `/analytics/data?days=${days}`),
