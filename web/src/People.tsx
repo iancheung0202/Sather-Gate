@@ -1,11 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Plus, Search } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AtSign, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, GraduationCap, Plus, Search } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
-import { Avatar, Button, Card, Highlight, inputClass, Sheet, Spinner, useToast } from "./ui";
+import { Avatar, Button, Card, cx, Highlight, IndexInput, inputClass, Sheet, Spinner, Tip, useToast } from "./ui";
 
 const VERIFIED = "#d9ead3";
-const SHOWN = 50;
 
 const OWNER = "iancheung@berkeley.edu";
 
@@ -23,7 +22,7 @@ export function PeopleHead({ onAdd }: { onAdd: () => void }) {
         </ul>
       )}
       <div className="page-acts">
-        <Button variant="primary" icon={<Plus size={16} />} onPress={onAdd}>
+        <Button variant="primary" icon={<Plus size={18} />} onPress={onAdd}>
           Add staff
         </Button>
       </div>
@@ -81,17 +80,17 @@ export function People({ me, adding: open, onDone, onOpen }: { me: string; addin
         ) : (
           <ul>
             {emails.map((e) => (
-              <li key={e} className="flex min-h-12 items-center justify-between gap-3 border-b border-line-soft px-4 last:border-0">
+              <li key={e} className="flex min-h-10 items-center justify-between gap-3 border-b border-line-soft px-4 py-1 last:border-0">
                 <span className="flex min-w-0 items-center gap-3">
-                  <Avatar email={e} picture={data?.pictures?.[e]} />
+                  <Avatar email={e} picture={data?.pictures?.[e]} small />
                   <span className="min-w-0 truncate text-sm">{e}</span>
                 </span>
                 {e === OWNER ? (
-                  <span className="rounded-full bg-sunken px-2.5 py-1 text-xs font-medium text-muted">Owner</span>
+                  <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">Owner</span>
                 ) : e === me ? (
-                  <span className="rounded-full bg-sunken px-2.5 py-1 text-xs font-medium text-muted">You</span>
+                  <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">You</span>
                 ) : (
-                  <Button variant="danger" className="h-8" onPress={() => setRemoving(e)}>
+                  <Button variant="danger" className="h-7 px-2.5 text-[13px]" onPress={() => setRemoving(e)}>
                     Remove
                   </Button>
                 )}
@@ -129,45 +128,123 @@ export function People({ me, adding: open, onDone, onOpen }: { me: string; addin
   );
 }
 
-/** Everyone staff have verified, straight from the form sheet. Nothing is stored for this list. */
+const SORTS = [
+  ["newest", "Newest first"],
+  ["oldest", "Oldest first"],
+  ["name", "Name"],
+  ["email", "Email"],
+  ["discord", "Discord username"],
+  ["role", "Class role"],
+];
+const LIMITS = [25, 50, 100];
+
+/** Everyone staff have verified, a page at a time, straight from the form sheet. */
 function Members({ onOpen }: { onOpen: (row: number) => void }) {
-  const { data: entries, isLoading } = useQuery({ queryKey: ["entries"], queryFn: async () => (await api.entries()).entries });
   const [q, setQ] = useState("");
-  const all = useMemo(() => (entries ?? []).filter((e) => e.background_color?.toLowerCase() === VERIFIED).sort((a, b) => b.row_index - a.row_index), [entries]);
-  const term = q.trim().toLowerCase();
-  const found = useMemo(() => (term ? all.filter((e) => [e.name, e.email, e.discord_username, e.student_id, e.graduating_class].some((v) => v?.toLowerCase().includes(term))) : all), [all, term]);
+  const [term, setTerm] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [limit, setLimit] = useState(25);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const t = setTimeout(() => (setTerm(q.trim()), setPage(1)), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const { data, error, isFetching } = useQuery({
+    queryKey: ["members", term, sort, page, limit],
+    queryFn: () => api.members(term, sort, page, limit),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+  const pages = data?.pages ?? 1;
+  const selectClass = "h-9 cursor-pointer rounded-md border border-line bg-surface px-2 text-sm text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25";
   return (
-    <Card title="Verified members" aside={entries ? <span className="muted text-[13px]">{term ? `${found.length} of ${all.length}` : "Newest first"}</span> : undefined}>
-      <div className="border-b border-line-soft p-3">
-        <label className="relative block">
-          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden />
-          <input type="search" aria-label="Search verified members" placeholder="Search verified members" value={q} onChange={(e) => setQ(e.target.value)} className={inputClass + " pl-9"} />
+    <Card title="Verified members" aside={data ? <span className="muted text-[13px] tabular-nums">{term ? `${data.matches.toLocaleString()} of ${data.total.toLocaleString()}` : data.total.toLocaleString()}</span> : undefined}>
+      <div className="flex flex-wrap gap-2 border-b border-line-soft p-3">
+        <label className="relative block min-w-0 flex-1 basis-56">
+          <Search size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden />
+          <input type="search" aria-label="Search verified members" placeholder="Search verified members" value={q} onChange={(e) => setQ(e.target.value)} className={inputClass + " pl-10"} />
         </label>
+        <select aria-label="Sort by" value={sort} onChange={(e) => (setSort(e.target.value), setPage(1))} className={selectClass + " max-sm:flex-1"}>
+          {SORTS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+              <select aria-label="Members per page" value={limit} onChange={(e) => (setLimit(Number(e.target.value)), setPage(1))} className={selectClass + " max-sm:flex-1"}>
+          {LIMITS.map((n) => (
+            <option key={n} value={n}>
+              {n} per page
+            </option>
+          ))}
+        </select>
       </div>
-      {isLoading ? (
+      {error ? (
+        <p className="p-4 text-sm text-bad">{(error as Error).message}</p>
+      ) : !data ? (
         <Spinner label="Loading" />
-      ) : !all.length ? (
+      ) : !data.total ? (
         <p className="muted p-4 text-sm">Nobody is verified yet. Students appear here once staff mark their submission as verified on the Verify page.</p>
-      ) : !found.length ? (
-        <p className="muted p-4 text-sm">No verified member matches "{q.trim()}". Someone who is not verified yet is on the Verify page.</p>
+      ) : !data.matches ? (
+        <p className="muted p-4 text-sm">No verified member matches "{term}". Someone who is not verified yet is on the Verify page.</p>
       ) : (
         <>
-          <ul>
-            {found.slice(0, SHOWN).map((e) => (
-              <li key={e.row_index} className="border-b border-line-soft last:border-0">
-                <button type="button" onClick={() => onOpen(e.row_index)} aria-label={`Open ${e.name}'s submission on the Verify page`} className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-left text-sm outline-none hover:bg-sunken focus-visible:bg-sunken focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-inset">
-                  <b className="truncate font-medium"><Highlight text={e.name} query={term} /></b>
-                  <span className="muted row-span-2 text-right text-[13px]"><Highlight text={e.graduating_class} query={term} /></span>
-                  <ChevronRight size={16} className="row-span-2 text-muted" aria-hidden />
-                  <span className="muted truncate text-[13px]">
-                    <Highlight text={e.email} query={term} />
-                    {e.discord_username && <>, <Highlight text={e.discord_username} query={term} /></>}
+          <ul className={cx("transition-opacity", isFetching && "opacity-60")}>
+            {data.members.map((e) => (
+              <li key={e.row_index} className="border-b border-line-soft">
+                <button type="button" onClick={() => onOpen(e.row_index)} aria-label={`Open ${e.name}'s submission on the Verify page`} className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm outline-none hover:bg-sunken focus-visible:bg-sunken">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <b className="max-w-[70%] shrink-0 truncate font-medium"><Highlight text={e.name} query={term} /></b>
+                      <span className="muted truncate text-[13px]"><Highlight text={e.email} query={term} /></span>
+                    </span>
+                    <span className="muted mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px]">
+                      <AtSign size={14} className="shrink-0" aria-hidden />
+                      {e.discord_username ? (
+                        <span className="truncate">
+                          <Highlight text={e.discord_username} query={term} />
+                          {e.discord_user_id && <span className="tabular-nums"> (<Highlight text={e.discord_user_id} query={term} />)</span>}
+                        </span>
+                      ) : (
+                        "No Discord username"
+                      )}
+                    </span>
                   </span>
+                  {e.role ? (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-sunken px-2.5 py-1 text-xs font-medium">
+                      <GraduationCap size={14} aria-hidden /> {e.role}
+                    </span>
+                  ) : (
+                    e.role === "" && <span className="muted shrink-0 text-xs">No class role</span>
+                  )}
+                  <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
                 </button>
               </li>
             ))}
           </ul>
-          {found.length > SHOWN && <p className="muted border-t border-line-soft px-4 py-2.5 text-[13px]">Showing the first {SHOWN}. Search to narrow the list.</p>}
+          <div className="flex items-center justify-between gap-2 p-3">
+            <div className="flex gap-1">
+              <Tip label="First page">
+                <Button aria-label="First page" icon={<ChevronsLeft size={20} />} isDisabled={page <= 1} onPress={() => setPage(1)} />
+              </Tip>
+              <Tip label="Previous page">
+                <Button aria-label="Previous page" icon={<ChevronLeft size={20} />} isDisabled={page <= 1} onPress={() => setPage(page - 1)} />
+              </Tip>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-muted">
+              <span className="max-sm:hidden">Page</span>
+              <IndexInput label="Page number" value={Math.min(page, pages)} max={pages} onChange={setPage} />
+              <span className="whitespace-nowrap tabular-nums">of {pages}</span>
+            </div>
+            <div className="flex gap-1">
+              <Tip label="Next page">
+                <Button aria-label="Next page" icon={<ChevronRight size={20} />} isDisabled={page >= pages} onPress={() => setPage(page + 1)} />
+              </Tip>
+              <Tip label="Last page">
+                <Button aria-label="Last page" icon={<ChevronsRight size={20} />} isDisabled={page >= pages} onPress={() => setPage(pages)} />
+              </Tip>
+            </div>
+          </div>
         </>
       )}
     </Card>

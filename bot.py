@@ -3,7 +3,6 @@ import logging
 import os
 import asyncio
 import json
-import io
 import aiosqlite
 import html
 import re
@@ -23,13 +22,6 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
-def _pyplot():
-    """Import matplotlib on first chart render; it costs ~40 MB when loaded."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    return plt
-
 client: Optional[discord.Client] = None
 guild: Optional[discord.Guild] = None
 tree: Optional[app_commands.CommandTree] = None
@@ -48,6 +40,7 @@ CLASS_ROLES: List[Dict[str, str]] = [{"name": name, "role_id": ""} for name in (
     "Grad & Professional Student", "UCEAP",
 )]
 ROLES: Dict[str, Optional[discord.Role]] = {}
+ready_at = 0
 
 VC_ID = int(os.getenv("DISCORD_VC_CHANNEL_ID", "0"))
 VC_DB = "vc_whitelist.db"
@@ -72,119 +65,11 @@ async def init_bot():
         client = discord.Client(intents=intents)
         tree = app_commands.CommandTree(client)
 
-        @tree.command(name="activity", description="Show message activity stats for this server", guild=discord.Object(id=GUILD))
-        @app_commands.describe(
-            days="How many days back to analyze (default 90, max 365)",
-            tz="IANA timezone for local time buckets, e.g. America/Los_Angeles (default)",
-        )
-        @app_commands.default_permissions(manage_guild=True)
-        async def activity(
-            interaction: discord.Interaction,
-            days: app_commands.Range[int, 1, 365] = 90,
-            tz: str = "America/Los_Angeles",
-        ):
-            await interaction.response.send_message("Generating activity stats, please wait...", ephemeral=True)
-            stats = await get_message_activity(days=days, tz_name=tz)
-            if not stats:
-                await interaction.followup.send(
-                    "Couldn't generate activity stats — the bot may not be fully ready. Check the logs.",
-                    ephemeral=True,
-                )
-                return
-            embed = build_activity_embed(stats).set_footer(text=f"Requested by {interaction.user.name}")
-
-            hour_buf, weekday_buf = await asyncio.gather(
-                asyncio.to_thread(
-                    render_hour_histogram,
-                    stats["hour_of_day"]["counts_by_hour"],
-                    stats["hour_of_day"]["peak_hour"],
-                ),
-                asyncio.to_thread(
-                    render_weekday_histogram,
-                    stats["day_of_week"]["counts"],
-                    stats["day_of_week"]["peak_day"],
-                ),
-            )
-            hour_file = discord.File(hour_buf, filename="messages_by_hour.png")
-            weekday_file = discord.File(weekday_buf, filename="messages_by_weekday.png")
-
-            hour_embed = discord.Embed(color=0xFDB515).set_image(url="attachment://messages_by_hour.png")
-            weekday_embed = discord.Embed(color=0xFDB515).set_image(url="attachment://messages_by_weekday.png")
-
-            json_bytes = json.dumps(stats, indent=2).encode("utf-8")
-            json_file = discord.File(io.BytesIO(json_bytes), filename=f"activity_{stats['timeframe_days']}d.json")
-
-            await interaction.channel.send(
-                embeds=[embed, hour_embed, weekday_embed],
-                files=[hour_file, weekday_file, json_file],
-            )
-
-        @activity.error
-        async def activity_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
-            logger.error(f"Error in /activity: {error}", exc_info=True)
-            if isinstance(error, app_commands.MissingPermissions):
-                message = "You need the **Manage Server** permission to run this."
-            else:
-                message = "Something went wrong generating activity stats."
-            if interaction.response.is_done():
-                await interaction.followup.send(message, ephemeral=True)
-            else:
-                await interaction.response.send_message(message, ephemeral=True)
-
-        @tree.command(name="post", description="Post or edit a message from a raw JSON payload (supports Components V2)", guild=discord.Object(id=GUILD))
-        @app_commands.describe(
-            channel="Channel to post in",
-            payload="JSON file with the message payload",
-            image="Optional image referenced by the payload as attachment://<filename>",
-            message_id="Optional ID of an existing bot message in that channel to edit instead of posting",
-        )
-        @app_commands.default_permissions(manage_guild=True)
-        async def post(
-            interaction: discord.Interaction,
-            channel: discord.TextChannel,
-            payload: discord.Attachment,
-            image: Optional[discord.Attachment] = None,
-            message_id: Optional[str] = None,
-        ):
-            await interaction.response.defer(ephemeral=True)
-            try:
-                body = json.loads((await payload.read()).decode("utf-8"))
-            except (ValueError, UnicodeDecodeError) as e:
-                await interaction.followup.send(f"Payload is not valid JSON: {e}", ephemeral=True)
-                return
-            if not isinstance(body, dict):
-                await interaction.followup.send("Payload must be a JSON object.", ephemeral=True)
-                return
-            if message_id and not message_id.isdigit():
-                await interaction.followup.send("message_id must be a number.", ephemeral=True)
-                return
-            files = []
-            if image:
-                files.append(discord.File(io.BytesIO(await image.read()), filename=image.filename))
-            try:
-                result = await send_raw_message(channel.id, body, files=files, message_id=int(message_id) if message_id else None)
-            except discord.HTTPException as e:
-                await interaction.followup.send(f"Discord rejected the payload ({e.status}): {e.text}", ephemeral=True)
-                return
-            link = f"https://discord.com/channels/{GUILD}/{channel.id}/{result['id']}"
-            verb = "Edited" if message_id else "Posted"
-            await interaction.followup.send(f"{verb} in {channel.mention}: {link}", ephemeral=True)
-
-        @post.error
-        async def post_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
-            logger.error(f"Error in /post: {error}", exc_info=True)
-            if isinstance(error, app_commands.MissingPermissions):
-                message = "You need the **Manage Server** permission to run this."
-            else:
-                message = "Something went wrong posting the message."
-            if interaction.response.is_done():
-                await interaction.followup.send(message, ephemeral=True)
-            else:
-                await interaction.response.send_message(message, ephemeral=True)
-
         @client.event
         async def on_ready():
             global guild
+            global ready_at
+            ready_at = int(time.time())
             logger.info(f"Discord bot connected as {client.user}")
             await logs.came_online(client)
             guild = client.get_guild(GUILD)
@@ -298,6 +183,20 @@ async def cache_roles():
         logger.error(f"Error caching roles: {str(e)}")
 
 
+async def class_role_of(user_id: int) -> Optional[str]:
+    """The class role this member holds now. Empty if none or they left, None if Discord could not be asked."""
+    if not ready():
+        return None
+    try:
+        member = await guild.fetch_member(user_id)
+    except discord.NotFound:
+        return ""
+    except Exception:
+        return None
+    held = {r.id for r in member.roles}
+    return next((name for name, role in ROLES.items() if role and role.id in held), "")
+
+
 async def list_guild_roles() -> List[Dict[str, str]]:
     """Roles a person can be given, highest first, for the dashboard's role picker."""
     if not guild or not client or not client.is_ready():
@@ -358,7 +257,8 @@ def status() -> Dict[str, Any]:
         "guild": guild.name,
         "members": guild.member_count,
         "latency_ms": round(latency * 1000) if latency == latency and latency != float("inf") else None,
-        "commands": [c.name for c in tree.get_commands(guild=discord.Object(id=GUILD))] if tree else [],
+        "online_since": ready_at,
+        "presence": str(client.status),
         "voice_channel": getattr(guild.get_channel(VC_ID), "name", None),
     }
 
@@ -742,135 +642,8 @@ async def get_message_activity(days: int = 90, tz_name: str = "America/Los_Angel
     return result
 
 
-def build_activity_embed(stats: Dict[str, Any]) -> discord.Embed:
-    hod = stats["hour_of_day"]
-    dow = stats["day_of_week"]
-    trend = stats["daily_trend"]
-    peak_cell = stats["heatmap_day_by_hour"]["peak_cell"]
-
-    embed = discord.Embed(
-        title=f"📊 Message Activity — last {stats['timeframe_days']} days",
-        description=f"Timezone: `{stats['timezone']}`",
-        color=0xFDB515,
-    )
-    embed.add_field(name="Total Messages", value=f"{stats['total_messages']:,}", inline=True)
-    embed.add_field(name="Active Members", value=f"{stats['unique_active_members']:,}", inline=True)
-    embed.add_field(name="Channels Scanned", value=str(stats["channels_scanned"]), inline=True)
-
-    hour_value = (
-        f"Peak: **{hod['peak_hour']:02d}:00**\nQuietest: **{hod['quietest_hour']:02d}:00**"
-        if hod["peak_hour"] is not None else "No messages in range"
-    )
-    embed.add_field(name="Hour of Day", value=hour_value, inline=True)
-
-    day_value = (
-        f"Peak: **{dow['peak_day']}**\nQuietest: **{dow['quietest_day']}**"
-        if dow["peak_day"] is not None else "No messages in range"
-    )
-    embed.add_field(name="Day of Week", value=day_value, inline=True)
-
-    embed.add_field(
-        name="Weekday vs Weekend (avg/day)",
-        value=f"Weekday: **{dow['weekday_avg_per_day']}**\nWeekend: **{dow['weekend_avg_per_day']}**",
-        inline=True,
-    )
-    embed.add_field(name="Avg Messages / Day", value=str(trend["avg_messages_per_day"]), inline=True)
-
-    if peak_cell:
-        embed.add_field(
-            name="Busiest Hour Overall",
-            value=f"{peak_cell['day']} @ {peak_cell['hour']:02d}:00 ({peak_cell['count']} msgs)",
-            inline=True,
-        )
-
-    busiest_dates = trend.get("busiest_dates", [])
-    if busiest_dates:
-        embed.add_field(
-            name="Busiest Dates",
-            value="\n".join(f"{d['date']}: {d['count']}" for d in busiest_dates[:5]),
-            inline=True,
-        )
-
-    top_members = stats.get("top_active_members", [])
-    if top_members:
-        embed.add_field(
-            name="Top Active Members",
-            value="\n".join(f"{i + 1}. {m['name']} — {m['message_count']}" for i, m in enumerate(top_members[:5])),
-            inline=True,
-        )
-
-    channels = stats.get("channel_breakdown", {})
-    if channels:
-        embed.add_field(
-            name="Top Channels",
-            value="\n".join(f"#{name}: {count}" for name, count in list(channels.items())[:5]),
-            inline=True,
-        )
-
-    footer_bits = []
-    if stats.get("channels_skipped_no_permission"):
-        footer_bits.append(f"{len(stats['channels_skipped_no_permission'])} channel(s) skipped (no permission)")
-    if stats.get("channels_failed"):
-        footer_bits.append(f"{len(stats['channels_failed'])} channel(s) failed to scan")
-    if footer_bits:
-        embed.set_footer(text=" • ".join(footer_bits))
-
-    return embed
-
 BERKELEY_GOLD = "#FDB515"
 BERKELEY_BLUE = "#003262"
-
-def _style_bar_axes(ax, title: str, xlabel: str) -> None:
-    ax.set_ylabel("Messages")
-    ax.set_xlabel(xlabel)
-    ax.set_title(title, fontsize=13, fontweight="bold", color=BERKELEY_BLUE)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color("#999999")
-    ax.spines["bottom"].set_color("#999999")
-    ax.grid(axis="y", linestyle="--", alpha=0.3)
-    ax.set_axisbelow(True)
-
-
-def render_hour_histogram(counts_by_hour: List[int], peak_hour: Optional[int]) -> io.BytesIO:
-    """Bar chart of message counts for each hour of the day (0-23, local time)."""
-    hours = list(range(24))
-    colors = [BERKELEY_BLUE if h == peak_hour else BERKELEY_GOLD for h in hours]
-
-    plt = _pyplot()
-    fig, ax = plt.subplots(figsize=(8, 4), dpi=150)
-    ax.bar(hours, counts_by_hour, color=colors, edgecolor="white", linewidth=0.5)
-    ax.set_xticks(hours)
-    ax.set_xticklabels([f"{h:02d}" for h in hours], fontsize=7)
-    _style_bar_axes(ax, "Message Distribution by Hour of Day", "Hour of day (local time)")
-    fig.tight_layout()
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", transparent=True)
-    plt.close(fig)
-    buf.seek(0)
-    return buf
-
-
-def render_weekday_histogram(counts_by_day: Dict[str, int], peak_day: Optional[str]) -> io.BytesIO:
-    """Bar chart of message counts for each day of the week (Monday-Sunday)."""
-    days = list(counts_by_day.keys())
-    values = list(counts_by_day.values())
-    colors = [BERKELEY_BLUE if d == peak_day else BERKELEY_GOLD for d in days]
-
-    plt = _pyplot()
-    fig, ax = plt.subplots(figsize=(8, 4), dpi=150)
-    ax.bar(days, values, color=colors, edgecolor="white", linewidth=0.5)
-    ax.tick_params(axis="x", labelsize=8)
-    _style_bar_axes(ax, "Message Distribution by Day of Week", "Day of week")
-    fig.tight_layout()
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", transparent=True)
-    plt.close(fig)
-    buf.seek(0)
-    return buf
-
 
 async def assign_role(user_id: int, role_name: str, send_welcome_msg: bool = True) -> bool:
     if not guild:

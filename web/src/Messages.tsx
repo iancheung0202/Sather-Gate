@@ -36,13 +36,13 @@ export function MessagesHead() {
   const blank = !payload.content && !payload.embeds?.length && !payload.components?.length;
   return (
     <div className="page-acts">
-      <Button icon={<FolderOpen size={16} className="max-sm:hidden" />} onPress={() => set({ dialog: "templates" })}>
+      <Button icon={<FolderOpen size={18} className="max-sm:hidden" />} onPress={() => set({ dialog: "templates" })}>
         Templates
       </Button>
-      <Button aria-label="Load from Discord" icon={<Download size={16} className="max-sm:hidden" />} onPress={() => set({ dialog: "load" })}>
-        Load<span className="max-sm:hidden"> from Discord</span>
+      <Button aria-label="Load from Discord" icon={<Download size={18} className="max-sm:hidden" />} onPress={() => set({ dialog: "load" })}>
+        Load from Discord
       </Button>
-      <Button variant="primary" icon={<Send size={16} />} isDisabled={blank} onPress={() => set({ dialog: "send" })}>
+      <Button variant="primary" icon={<Send size={18} />} isDisabled={blank} onPress={() => set({ dialog: "send" })}>
         Send
       </Button>
     </div>
@@ -114,7 +114,7 @@ export function Messages() {
             </button>
           </div>
           {!blank && (
-            <Button variant="quiet" icon={<Trash2 size={16} />} onPress={() => set({ dialog: "clear" })}>
+            <Button variant="quiet" icon={<Trash2 size={18} />} onPress={() => set({ dialog: "clear" })}>
               Start over
             </Button>
           )}
@@ -135,7 +135,7 @@ export function Messages() {
         {undo && tab === "blocks" && (
           <p className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface py-1 pr-1 pl-3 text-sm">
             Block removed
-            <Button variant="quiet" icon={<Undo2 size={16} />} onPress={() => set({ payload: undo })}>
+            <Button variant="quiet" icon={<Undo2 size={18} />} onPress={() => set({ payload: undo })}>
               Undo
             </Button>
           </p>
@@ -244,16 +244,16 @@ function BlockList({ blocks, onChange, nested }: { blocks: Block[]; onChange: (b
           <div className="blk-head">
             <span>{label(b.type)}</span>
             <Tip label="Move up">
-              <Button variant="quiet" className="size-8" aria-label={`Move ${label(b.type)} up`} isDisabled={i === 0} icon={<ArrowUp size={15} />} onPress={() => move(i, -1)} />
+              <Button variant="quiet" className="size-8" aria-label={`Move ${label(b.type)} up`} isDisabled={i === 0} icon={<ArrowUp size={18} />} onPress={() => move(i, -1)} />
             </Tip>
             <Tip label="Move down">
-              <Button variant="quiet" className="size-8" aria-label={`Move ${label(b.type)} down`} isDisabled={i === blocks.length - 1} icon={<ArrowDown size={15} />} onPress={() => move(i, 1)} />
+              <Button variant="quiet" className="size-8" aria-label={`Move ${label(b.type)} down`} isDisabled={i === blocks.length - 1} icon={<ArrowDown size={18} />} onPress={() => move(i, 1)} />
             </Tip>
             <Tip label="Duplicate">
-              <Button variant="quiet" className="size-8" aria-label={`Duplicate ${label(b.type)}`} icon={<Copy size={15} />} onPress={() => onChange([...blocks.slice(0, i + 1), structuredClone(b), ...blocks.slice(i + 1)])} />
+              <Button variant="quiet" className="size-8" aria-label={`Duplicate ${label(b.type)}`} icon={<Copy size={18} />} onPress={() => onChange([...blocks.slice(0, i + 1), structuredClone(b), ...blocks.slice(i + 1)])} />
             </Tip>
             <Tip label="Remove">
-              <Button variant="quiet" className="size-8" aria-label={`Remove ${label(b.type)}`} icon={<Trash2 size={15} />} onPress={() => onChange(blocks.filter((_, j) => j !== i))} />
+              <Button variant="quiet" className="size-8" aria-label={`Remove ${label(b.type)}`} icon={<Trash2 size={18} />} onPress={() => onChange(blocks.filter((_, j) => j !== i))} />
             </Tip>
           </div>
           <div className="blk-body">
@@ -294,7 +294,7 @@ function BlockEditor({ b, onChange, nested }: { b: Block; onChange: (b: Block) =
           {items.map((it, i) => (
             <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
               <input aria-label="Image link" placeholder="Link to an image" inputMode="url" value={it.media?.url ?? ""} onChange={(e) => edit(i, { media: { url: e.target.value.trim() } })} className={inputClass} />
-              <Button variant="quiet" aria-label="Remove image" isDisabled={items.length === 1} icon={<Trash2 size={15} />} onPress={() => onChange({ ...b, items: items.filter((_, j) => j !== i) })} />
+              <Button variant="quiet" aria-label="Remove image" isDisabled={items.length === 1} icon={<Trash2 size={18} />} onPress={() => onChange({ ...b, items: items.filter((_, j) => j !== i) })} />
               <input aria-label="Image description, optional" placeholder="Description, optional" title="Read aloud to people who cannot see the image" maxLength={1024} value={it.description ?? ""} onChange={(e) => edit(i, { description: e.target.value || undefined })} className={cx(inputClass, "col-span-2")} />
             </div>
           ))}
@@ -393,7 +393,7 @@ function ButtonEditor({ b, onChange, onRemove }: { b: Btn; onChange: (b: Btn) =>
       </select>
       <input aria-label="Emoji" placeholder="Emoji" value={emojiText(b.emoji)} onChange={(e) => onChange({ ...b, emoji: emojiFrom(e.target.value) })} className={cx(inputClass, "px-2 text-center")} />
       <input aria-label="Label" placeholder="Label" maxLength={80} value={b.label ?? ""} onChange={(e) => onChange({ ...b, label: e.target.value })} className={inputClass} />
-      {onRemove ? <Button variant="quiet" aria-label={`Remove button ${b.label ?? ""}`} icon={<Trash2 size={15} />} onPress={onRemove} /> : <span />}
+      {onRemove ? <Button variant="quiet" aria-label={`Remove button ${b.label ?? ""}`} icon={<Trash2 size={18} />} onPress={onRemove} /> : <span />}
       {kind === "link" ? (
         <input aria-label="Link" placeholder="Link" inputMode="url" maxLength={512} value={b.url ?? ""} onChange={(e) => onChange({ ...b, url: e.target.value.trim() })} className={cx(inputClass, "col-span-3 sm:col-span-4")} />
       ) : (
@@ -513,7 +513,7 @@ function SendDialog({ payload, target, channels, issues, blocked, onClose }: { b
         {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button onPress={onClose}>Cancel</Button>
-          <Button variant="primary" busy={sending} isDisabled={blocked || issues.length > 0 || (!(canEdit && update) && !channel)} icon={<Send size={16} />} onPress={send}>
+          <Button variant="primary" busy={sending} isDisabled={blocked || issues.length > 0 || (!(canEdit && update) && !channel)} icon={<Send size={18} />} onPress={send}>
             {canEdit && update ? "Update message" : channel ? `Post in #${name(channel)}` : "Post"}
           </Button>
         </div>
@@ -594,6 +594,7 @@ function TemplatesDialog({ payload, blank, onClose }: { payload: Payload; blank:
   return (
     <Sheet title="Templates" open onClose={onClose}>
       <div className="grid gap-4 text-sm">
+        <p className="muted">Templates are shared. Every staff member sees, uses and can change the same list.</p>
         {all.length ? (
           <ul className="divide-y divide-line-soft rounded-md border border-line">
             {all.map((t) => (
@@ -621,7 +622,7 @@ function TemplatesDialog({ payload, blank, onClose }: { payload: Payload; blank:
                     ) : (
                       <Button onPress={() => (blank ? use(t) : setReplacing(t.id))}>Use</Button>
                     )}
-                    {replacing !== t.id && <Button variant="quiet" aria-label={`Delete ${t.name}`} icon={<Trash2 size={15} />} onPress={() => setRemoving(t.id)} />}
+                    {replacing !== t.id && <Button variant="quiet" aria-label={`Delete ${t.name}`} icon={<Trash2 size={18} />} onPress={() => setRemoving(t.id)} />}
                   </>
                 )}
               </li>

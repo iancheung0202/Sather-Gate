@@ -68,8 +68,10 @@ export type SiteSettings = { form: FormSettings; welcome: Welcome; voice: Voice;
 export type TemplateKind = "dm" | "email" | "message";
 export type Template<B = { subject: string; text: string }> = { id: number; name: string; body: B; updated_at: number; updated_by: string };
 export type Channel = { id: string; name: string; category: string };
+/** A verified student. `role` is the class role they hold in Discord: "" for none, null when Discord could not be asked. */
+export type Member = { row_index: number; name: string; email: string; discord_username: string; discord_user_id: string; role: string | null };
 export type BotStatus = {
-  connected: boolean; guild_id?: string; name?: string; avatar?: string; guild?: string; members?: number; latency_ms?: number | null; commands?: string[]; voice_channel?: string | null;
+  connected: boolean; guild_id?: string; name?: string; avatar?: string; guild?: string; members?: number; latency_ms?: number | null; online_since?: number; presence?: string; voice_channel?: string | null;
 };
 export type FeedState = { checked_at: number | null; ok: boolean | null; message: string };
 export type Payload = { flags?: number; content?: string; embeds?: unknown[]; components?: Block[] };
@@ -104,6 +106,8 @@ export const api = {
   login: (credential: string) => call<{ email: string }>("POST", "/login", { credential }),
   logout: () => call<Ok>("POST", "/logout"),
   entries: () => call<{ entries: Entry[] }>("GET", "/student-entries"),
+  members: (q: string, sort: string, page: number, limit: number) =>
+    call<{ members: Member[]; matches: number; total: number; page: number; pages: number }>("GET", `/verified-members?${new URLSearchParams({ q, sort, page: String(page), limit: String(limit) })}`),
   search: (q: string) => call<SearchResult>("POST", `/search?q=${encodeURIComponent(q)}`),
   setColor: (row_index: number, color_hex: string, discord_user_id?: string) =>
     call<Ok>("POST", "/update-entry-color", { row_index, color_hex, ...(discord_user_id ? { discord_user_id } : {}) }),

@@ -1,8 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Activity, Clock, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api, type Channel, type LinkButton, type Voice, type Welcome } from "./api";
-import { areaClass, Button, cx, inputClass, Labeled, SaveSection } from "./ui";
+import { api, type BotStatus, type Channel, type LinkButton, type Voice, type Welcome } from "./api";
+import { areaClass, Button, cx, inputClass, Labeled, SaveSection, when } from "./ui";
+
+/** How the bot shows up in Discord's member list. */
+const presence = (s: BotStatus) =>
+  !s.connected
+    ? { label: "Offline", dot: "bg-muted" }
+    : s.presence === "idle"
+      ? { label: "Idle", dot: "bg-warn" }
+      : s.presence === "dnd"
+        ? { label: "Do not disturb", dot: "bg-bad" }
+        : s.presence === "offline" || s.presence === "invisible"
+          ? { label: "Appears offline", dot: "bg-muted" }
+          : { label: "Online", dot: "bg-ok" };
 
 const useStatus = () => useQuery({ queryKey: ["bot-status"], queryFn: api.botStatus, refetchInterval: 30000 });
 
@@ -63,13 +75,25 @@ export function Bot() {
           <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">The bot is not connected to Discord. Role assignment, messages and the Verify button do not work until it reconnects. It retries by itself.</p>
         ) : (
           <div className="flex items-center gap-3">
-            {s.avatar && <img src={s.avatar} alt="" referrerPolicy="no-referrer" className="size-11 rounded-full" />}
+            <span className="relative shrink-0">
+              {s.avatar ? <img src={s.avatar} alt="" referrerPolicy="no-referrer" className="size-11 rounded-full" /> : <span className="block size-11 rounded-full bg-sunken" />}
+              <span className={cx("absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full border-2 border-surface", presence(s).dot)} />
+            </span>
             <div className="min-w-0">
               <b className="block truncate font-semibold">{s.name}</b>
-              <span className="muted block">
-                In {s.guild}
-                {s.commands?.length ? `, with the commands ${s.commands.map((c) => `/${c}`).join(" and ")}` : ""}
-              </span>
+              <ul className="muted mt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                <li>{presence(s).label}</li>
+                {!!s.online_since && (
+                  <li className="flex items-center gap-1.5">
+                    <Clock size={16} aria-hidden /> Since {when(s.online_since)}
+                  </li>
+                )}
+                {s.latency_ms != null && (
+                  <li className="flex items-center gap-1.5">
+                    <Activity size={16} aria-hidden /> Ping {s.latency_ms} ms
+                  </li>
+                )}
+              </ul>
             </div>
           </div>
         )}
@@ -126,12 +150,12 @@ function WelcomeDm({ saved }: { saved: Welcome }) {
             <input aria-label="Emoji" placeholder="Emoji" value={b.emoji} maxLength={80} onChange={(e) => button(i, { emoji: e.target.value })} className={cx(inputClass, "px-2 text-center")} />
             <input aria-label="Label" placeholder="Label" value={b.label} maxLength={80} onChange={(e) => button(i, { label: e.target.value })} className={inputClass} />
             <input aria-label="Link" placeholder="Link" inputMode="url" value={b.url} maxLength={500} onChange={(e) => button(i, { url: e.target.value })} className={cx(inputClass, "max-sm:col-span-3 max-sm:row-start-2")} />
-            <Button variant="quiet" aria-label={`Remove ${b.label || "button"}`} icon={<Trash2 size={16} />} onPress={() => set({ dm_buttons: v.dm_buttons.filter((_, j) => j !== i) })} />
+            <Button variant="quiet" aria-label={`Remove ${b.label || "button"}`} icon={<Trash2 size={18} />} onPress={() => set({ dm_buttons: v.dm_buttons.filter((_, j) => j !== i) })} />
           </div>
         ))}
         {v.dm_buttons.length < 5 && (
           <div>
-            <Button icon={<Plus size={16} />} onPress={() => set({ dm_buttons: [...v.dm_buttons, { emoji: "", label: "", url: "" }] })}>
+            <Button icon={<Plus size={18} />} onPress={() => set({ dm_buttons: [...v.dm_buttons, { emoji: "", label: "", url: "" }] })}>
               Add button
             </Button>
           </div>

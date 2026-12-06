@@ -13,7 +13,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Request
+
+# The defaults below read .env, and this module is imported before main.py loads it.
+load_dotenv(Path(__file__).parent / ".env")
 
 import bot
 
@@ -92,6 +96,7 @@ def conn() -> sqlite3.Connection:
             CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
                 actor TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts);
+            CREATE TABLE IF NOT EXISTS members (user_id TEXT PRIMARY KEY, role TEXT NOT NULL, at INTEGER NOT NULL);
             """
         )
         _conn.execute("DELETE FROM events WHERE ts < ?", (int(time.time()) - EVENT_DAYS * 86400,))
@@ -112,6 +117,17 @@ def get(key: str) -> Any:
 def put(key: str, value: Any) -> None:
     with _lock:
         conn().execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
+
+
+def member_roles() -> Dict[str, str]:
+    """The class role each Discord account holds, as last seen. Missing means not looked up yet."""
+    with _lock:
+        return dict(conn().execute("SELECT user_id, role FROM members").fetchall())
+
+
+def remember_role(user_id: Any, role: str) -> None:
+    with _lock:
+        conn().execute("INSERT INTO members (user_id, role, at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, at = excluded.at", (str(user_id), role, int(time.time())))
 
 
 def record(kind: str, actor: str = "", detail: str = "") -> None:

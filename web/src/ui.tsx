@@ -1,5 +1,5 @@
-import { Check, Loader2, X } from "lucide-react";
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { Check, CircleAlert, CircleCheck, Info, Loader2, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   Button as AriaButton,
   Dialog,
@@ -34,14 +34,14 @@ export function Button({
       {...props}
       isDisabled={props.isDisabled || busy}
       className={cx(
-        "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
+        "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors [&>svg]:shrink-0",
         "disabled:cursor-default disabled:opacity-45",
         variants[variant],
         !children && "w-9 px-0",
         className,
       )}
     >
-      {busy ? <Loader2 size={16} className="animate-[spin_0.8s_linear_infinite]" /> : icon}
+      {busy ? <Loader2 size={18} className="animate-[spin_0.8s_linear_infinite]" /> : icon}
       {children}
     </AriaButton>
   );
@@ -85,7 +85,7 @@ export function Sheet({
             <Heading slot="title" className="text-base font-semibold">
               {title}
             </Heading>
-            <Button variant="quiet" aria-label="Close" icon={<X size={18} />} onPress={onClose} />
+            <Button variant="quiet" aria-label="Close" icon={<X size={20} />} onPress={onClose} />
           </div>
           <div className="p-5">{children}</div>
         </Dialog>
@@ -141,7 +141,7 @@ export function SaveSection({
       {children}
       {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">{error}</p>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Button variant="primary" icon={<Check size={16} />} busy={saving} isDisabled={!dirty || !valid} onPress={save}>
+        <Button variant="primary" icon={<Check size={18} />} busy={saving} isDisabled={!dirty || !valid} onPress={save}>
           Save
         </Button>
         {dirty && !valid && why ? <span className="text-warn">{why}</span> : done && !dirty && !error && <span className="muted">Saved</span>}
@@ -171,7 +171,7 @@ export const inputClass =
 export function Spinner({ label }: { label: string }) {
   return (
     <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
-      <Loader2 size={18} className="animate-[spin_0.8s_linear_infinite]" />
+      <Loader2 size={20} className="animate-[spin_0.8s_linear_infinite]" />
       {label}
     </div>
   );
@@ -199,7 +199,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             className="flex max-w-md items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-pop animate-[pop_200ms_cubic-bezier(0.23,1,0.32,1)]"
           >
-            <span className={cx("size-2 shrink-0 rounded-full", t.kind === "ok" ? "bg-ok" : t.kind === "bad" ? "bg-bad" : "bg-accent")} />
+            {t.kind === "ok" ? <CircleCheck size={18} className="shrink-0 text-ok" aria-hidden /> : t.kind === "bad" ? <CircleAlert size={18} className="shrink-0 text-bad" aria-hidden /> : <Info size={18} className="shrink-0 text-accent" aria-hidden />}
             {t.text}
           </div>
         ))}
@@ -223,11 +223,33 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 }
 
 /** A staff member's Google account picture, or their initial until they have logged in once. */
-export function Avatar({ email, picture }: { email: string; picture?: string }) {
+export function Avatar({ email, picture, small }: { email: string; picture?: string; small?: boolean }) {
   const [broken, setBroken] = useState(false);
   return (
-    <span className="avatar" aria-hidden>
+    <span className={cx("avatar", small && "avatar-sm")} aria-hidden>
       {picture && !broken ? <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : email[0]}
     </span>
+  );
+}
+
+/** A number box that jumps to that position when you press Enter or leave it. */
+export function IndexInput({ value, max, onChange, label = "Entry number" }: { value: number; max: number; onChange: (n: number) => void; label?: string }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = parseInt(text, 10);
+    if (n >= 1 && n <= max) onChange(n);
+    else setText(String(value));
+  };
+  return (
+    <input
+      aria-label={label}
+      inputMode="numeric"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      className="h-9 w-14 rounded-md border border-line bg-surface px-2 text-center text-sm tabular-nums text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
+    />
   );
 }

@@ -139,9 +139,9 @@ export function App() {
             </div>
             <div className="side-tools">
               <Tip label={dark ? "Switch to light mode" : "Switch to dark mode"}>
-                <Button aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} icon={dark ? <Sun size={16} /> : <Moon size={16} />} onPress={() => setTheme(dark ? "light" : "dark")} />
+                <Button aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} icon={dark ? <Sun size={18} /> : <Moon size={18} />} onPress={() => setTheme(dark ? "light" : "dark")} />
               </Tip>
-              <Button aria-label="Log out" icon={<LogOut size={16} />} onPress={() => setLeaving(true)}>
+              <Button aria-label="Log out" icon={<LogOut size={18} />} onPress={() => setLeaving(true)}>
                 <span className="btn-text">Log out</span>
               </Button>
             </div>

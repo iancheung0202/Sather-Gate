@@ -78,7 +78,7 @@ A block editor for the bot's Components V2 messages (box, text, images, text wit
 - **Instagram**: the feed check runs inside the bot (there is no second container). The feed link, the channel's webhook, the interval and an on/off switch are on the Instagram page. The webhook is never sent back to the browser in full. Until they are saved there, `INSTAGRAM_FEED_URL` and `DISCORD_WEBHOOK_URL` from `.env` are used, and the last post recorded in `last_post.txt` is honoured, so nothing is posted twice.
 
 ### Analytics
-Outcomes per day and per staff member, Verify button presses, usernames that could not be found, messages sent and not delivered, welcome messages, Instagram posts, the `/activity` server scan, and system health (bot, Google Sheets, feed, memory, uptime). Events hold a kind, a time and the staff email, never student details, and are deleted after 400 days.
+Outcomes per day and per staff member, Verify button presses, usernames that could not be found, messages sent and not delivered, welcome messages, Instagram posts, a scan of message activity in the server, and system health (bot, Google Sheets, feed, memory, uptime). Events hold a kind, a time and the staff email, never student details, and are deleted after 400 days.
 
 ### Storage
 Settings, templates and events live in `data/panel.db` (SQLite, created on first start). Back it up together with `data/students.db` and `manifest.json`.

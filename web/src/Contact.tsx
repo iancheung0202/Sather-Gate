@@ -94,12 +94,12 @@ export function ContactDialog({ entry, onClose, onNote }: { entry: Entry; onClos
           <div role="group" aria-label="Send by" className="seg justify-self-start">
             <button type="button" aria-pressed={via === "dm"} disabled={!profile || closed} className="disabled:opacity-45" onClick={() => setVia("dm")}>
               <span className="inline-flex items-center gap-1.5 normal-case">
-                <MessageSquare size={15} /> Discord message
+                <MessageSquare size={16} /> Discord message
               </span>
             </button>
             <button type="button" aria-pressed={via === "email"} onClick={() => setVia("email")}>
               <span className="inline-flex items-center gap-1.5 normal-case">
-                <Mail size={15} /> Email
+                <Mail size={16} /> Email
               </span>
             </button>
           </div>
@@ -186,7 +186,7 @@ export function ContactDialog({ entry, onClose, onNote }: { entry: Entry; onClos
           ) : (
             <div className="flex justify-end gap-2">
               <Button onPress={onClose}>Cancel</Button>
-              <Button variant="primary" busy={sending} isDisabled={!text.trim() || (via === "email" && !entry.email)} icon={via === "dm" ? <Send size={16} /> : <ExternalLink size={16} />} onPress={send}>
+              <Button variant="primary" busy={sending} isDisabled={!text.trim() || (via === "email" && !entry.email)} icon={via === "dm" ? <Send size={18} /> : <ExternalLink size={18} />} onPress={send}>
                 {via === "dm" ? "Send message" : "Open in Gmail"}
               </Button>
             </div>
@@ -253,7 +253,7 @@ export function ContactTemplates() {
                 <b className="block truncate font-medium">{t.name}</b>
                 <span className="block truncate text-[13px] text-muted">{t.body.text}</span>
               </span>
-              <Button variant="quiet" aria-label={`Edit ${t.name}`} icon={<Pencil size={15} />} onPress={() => (setError(""), setEditing(t))} />
+              <Button variant="quiet" aria-label={`Edit ${t.name}`} icon={<Pencil size={18} />} onPress={() => (setError(""), setEditing(t))} />
             </li>
           ))}
         </ul>
@@ -261,7 +261,7 @@ export function ContactTemplates() {
         <p className="muted">{list.isLoading ? "Loading" : `No ${kind === "dm" ? "Discord message" : "email"} templates yet.`}</p>
       )}
       <div>
-        <Button icon={<Plus size={16} />} onPress={() => (setError(""), setEditing({ name: "", body: { subject: "", text: "" } }))}>
+        <Button icon={<Plus size={18} />} onPress={() => (setError(""), setEditing({ name: "", body: { subject: "", text: "" } }))}>
           New template
         </Button>
       </div>
@@ -282,7 +282,7 @@ export function ContactTemplates() {
           {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">{error}</p>}
           <div className={cx("flex gap-2", editing?.id ? "justify-between" : "justify-end")}>
             {editing?.id && (
-              <Button variant="danger" icon={<Trash2 size={16} />} onPress={() => setAsking(true)}>
+              <Button variant="danger" icon={<Trash2 size={18} />} onPress={() => setAsking(true)}>
                 Delete
               </Button>
             )}

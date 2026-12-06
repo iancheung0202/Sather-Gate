@@ -142,7 +142,7 @@ function NameAndLogo() {
       </label>
       {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">{error}</p>}
       <div className="flex items-center gap-3">
-        <Button variant="primary" icon={<Check size={16} />} busy={saving} isDisabled={!dirty || !name.trim()} onPress={save}>
+        <Button variant="primary" icon={<Check size={18} />} busy={saving} isDisabled={!dirty || !name.trim()} onPress={save}>
           Save
         </Button>
         {saved && !dirty && <span className="muted">Saved.</span>}
@@ -193,7 +193,7 @@ function ClassRoles({ saved, discord }: { saved: ClassRole[]; discord: DiscordRo
                 </option>
               ))}
             </select>
-            <Button variant="quiet" aria-label={`Remove ${r.name}`} isDisabled={rows.length === 1} icon={<Trash2 size={16} />} onPress={() => (setRows(rows.filter((_, j) => j !== i)), setDone(false))} />
+            <Button variant="quiet" aria-label={`Remove ${r.name}`} isDisabled={rows.length === 1} icon={<Trash2 size={18} />} onPress={() => (setRows(rows.filter((_, j) => j !== i)), setDone(false))} />
             {discord.length > 0 && !r.role_id && r.name.trim() && !discord.some((d) => d.name === r.name.trim()) && (
               <p className="col-span-3 text-[13px] text-warn">No Discord role is named {r.name.trim()}. Choose one, or this role cannot be given.</p>
             )}
@@ -201,13 +201,13 @@ function ClassRoles({ saved, discord }: { saved: ClassRole[]; discord: DiscordRo
         ))}
       </ul>
       <div>
-        <Button icon={<Plus size={16} />} onPress={() => (setRows([...rows, { name: "", role_id: "" }]), setDone(false))}>
+        <Button icon={<Plus size={18} />} onPress={() => (setRows([...rows, { name: "", role_id: "" }]), setDone(false))}>
           Add class role
         </Button>
       </div>
       {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-bad">{error}</p>}
       <div className="flex items-center gap-3">
-        <Button variant="primary" icon={<Check size={16} />} busy={saving} isDisabled={!dirty || rows.some((r) => !r.name.trim())} onPress={save}>
+        <Button variant="primary" icon={<Check size={18} />} busy={saving} isDisabled={!dirty || rows.some((r) => !r.name.trim())} onPress={save}>
           Save
         </Button>
         {done && !dirty && <span className="muted">Saved.</span>}

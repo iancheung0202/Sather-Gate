@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { ContactDialog } from "./Contact";
 import { api, type Entry, type Profile, type SearchResult } from "./api";
 import { actionFor, getPrefs, setAutoAdvance, setTheme, usePrefs } from "./prefs";
-import { Button, Card, cx, Highlight, inputClass, Sheet, Spinner, Tip, useToast } from "./ui";
+import { Button, Card, cx, Highlight, inputClass, Sheet, Spinner, Tip, useToast, IndexInput } from "./ui";
 
 const GREEN = "#d9ead3";
 const YELLOW = "#fff2cc";
@@ -47,7 +47,7 @@ export function VerifyHead({ sheetUrl }: { sheetUrl: string | null }) {
       {sheetUrl && (
         <div className="page-acts">
           <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md border border-line px-3 text-sm font-medium hover:bg-sunken">
-            Open sheet <ExternalLink size={15} />
+            Open sheet <ExternalLink size={16} />
           </a>
         </div>
       )}
@@ -252,11 +252,11 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
       >
         <form onSubmit={applyFilter} className="flex gap-2 border-b border-line-soft p-3">
           <div className="relative flex-1">
-            <Search size={16} className="pointer-events-none absolute left-3 top-2.5 text-muted" />
+            <Search size={18} className="pointer-events-none absolute left-3 top-2.5 text-muted" />
             <input aria-label="Search submissions" placeholder="Search submissions" value={filterText} onChange={(e) => setFilterText(e.target.value)} className={cx(inputClass, "pl-9")} />
           </div>
           <Button type="submit">Search</Button>
-          {(filter || filterText) && <Button variant="quiet" aria-label="Clear search" icon={<X size={16} />} onPress={clearFilter} />}
+          {(filter || filterText) && <Button variant="quiet" aria-label="Clear search" icon={<X size={18} />} onPress={clearFilter} />}
         </form>
 
         {isLoading ? (
@@ -273,10 +273,10 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
             <div className="flex items-center justify-between gap-2 border-b border-line-soft p-3">
               <div className="flex gap-1">
                 <Tip label="Previous unverified">
-                  <Button aria-label="Previous unverified" icon={<ChevronsLeft size={18} />} onPress={() => jump(-1, true)} />
+                  <Button aria-label="Previous unverified" icon={<ChevronsLeft size={20} />} onPress={() => jump(-1, true)} />
                 </Tip>
                 <Tip label="Previous">
-                  <Button aria-label="Previous" icon={<ChevronLeft size={18} />} isDisabled={position === 0} onPress={() => step(-1)} />
+                  <Button aria-label="Previous" icon={<ChevronLeft size={20} />} isDisabled={position === 0} onPress={() => step(-1)} />
                 </Tip>
               </div>
               <div className="flex items-center gap-2 text-sm text-muted">
@@ -293,10 +293,10 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
               </div>
               <div className="flex gap-1">
                 <Tip label="Next">
-                  <Button aria-label="Next" icon={<ChevronRight size={18} />} isDisabled={position >= total - 1} onPress={() => step(1)} />
+                  <Button aria-label="Next" icon={<ChevronRight size={20} />} isDisabled={position >= total - 1} onPress={() => step(1)} />
                 </Tip>
                 <Tip label="Next unverified">
-                  <Button aria-label="Next unverified" icon={<ChevronsRight size={18} />} onPress={() => jump(1)} />
+                  <Button aria-label="Next unverified" icon={<ChevronsRight size={20} />} onPress={() => jump(1)} />
                 </Tip>
               </div>
             </div>
@@ -316,7 +316,7 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
                 q={filter}
                 action={
                   <Tip label="Edit Discord username">
-                    <Button variant="quiet" aria-label="Edit Discord username" icon={<Pencil size={15} />} onPress={() => setDialog("username")} />
+                    <Button variant="quiet" aria-label="Edit Discord username" icon={<Pencil size={18} />} onPress={() => setDialog("username")} />
                   </Tip>
                 }
               />
@@ -326,7 +326,7 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
             </dl>
 
             <div className="flex gap-2 border-t border-line-soft p-3">
-              <Button variant="primary" className="min-w-0 flex-1 px-2" icon={<Check size={16} className="max-sm:hidden" />} isDisabled={busy} onPress={openVerify}>
+              <Button variant="primary" className="min-w-0 flex-1 px-2" isDisabled={busy} onPress={openVerify}>
                 Verify
               </Button>
               <Tip label="Mark as not found">
@@ -340,10 +340,10 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
                 </Button>
               </Tip>
               <Tip label={entry.notes ? "Edit notes" : "Add a note"}>
-                <Button className="w-9 px-0" aria-label={entry.notes ? "Edit notes" : "Add a note"} icon={<StickyNote size={16} />} isDisabled={busy} onPress={() => setDialog("notes")} />
+                <Button className="w-9 px-0" aria-label={entry.notes ? "Edit notes" : "Add a note"} icon={<StickyNote size={18} />} isDisabled={busy} onPress={() => setDialog("notes")} />
               </Tip>
               <Tip label="Contact this student">
-                <Button className="w-9 px-0" aria-label="Contact this student" icon={<MessageSquare size={16} />} isDisabled={busy} onPress={() => setDialog("contact")} />
+                <Button className="w-9 px-0" aria-label="Contact this student" icon={<MessageSquare size={18} />} isDisabled={busy} onPress={() => setDialog("contact")} />
               </Tip>
             </div>
           </div>
@@ -359,7 +359,7 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
           }}
         >
           <div className="relative flex-1">
-            <Search size={16} className="pointer-events-none absolute left-3 top-2.5 text-muted" />
+            <Search size={18} className="pointer-events-none absolute left-3 top-2.5 text-muted" />
             <input aria-label="Search student records" placeholder="Search student records" value={dbText} onChange={(e) => setDbText(e.target.value)} className={cx(inputClass, "pl-9")} autoComplete="off" />
           </div>
           <Button type="submit">Search</Button>
@@ -367,7 +367,7 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
             <Button
               variant="quiet"
               aria-label="Clear"
-              icon={<X size={16} />}
+              icon={<X size={18} />}
               onPress={() => {
                 seq.current++;
                 setDbText("");
@@ -435,31 +435,10 @@ export function Verify({ onShowShortcuts, openRow, onOpened }: { onShowShortcuts
   );
 }
 
-function IndexInput({ value, max, onChange }: { value: number; max: number; onChange: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const n = parseInt(text, 10);
-    if (n >= 1 && n <= max) onChange(n);
-    else setText(String(value));
-  };
-  return (
-    <input
-      aria-label="Entry number"
-      inputMode="numeric"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-9 w-14 rounded-md border border-line bg-surface px-2 text-center text-sm tabular-nums text-text outline-none focus:border-accent focus:ring-2 focus:ring-accent/25"
-    />
-  );
-}
-
 function LookUp({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Tip label={label}>
-      <Button variant="quiet" aria-label={label} icon={<Search size={15} />} onPress={onPress} />
+      <Button variant="quiet" aria-label={label} icon={<Search size={18} />} onPress={onPress} />
     </Tip>
   );
 }
@@ -503,7 +482,7 @@ function ResultGroup({ name, file, query }: { name: string; file: SearchResult["
         className="flex w-full items-center justify-between gap-3 bg-sunken px-3 py-2 text-left"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <ChevronDown size={16} className={cx("shrink-0 transition-transform", !open && "-rotate-90")} />
+          <ChevronDown size={18} className={cx("shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold">{name.replace(/\.csv$/i, "")}</span>
             <span className="block text-xs text-muted">Synced {isNaN(+synced) ? "unknown" : synced.toLocaleString()}</span>
@@ -729,7 +708,7 @@ function VerifyDialog({
           </label>
           {error && <p className="rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">{error}</p>}
           <div className="mt-auto flex flex-col gap-2">
-            <Button variant="primary" autoFocus icon={<Check size={16} />} busy={assigning} isDisabled={!profile || !role} onPress={confirm}>
+            <Button variant="primary" autoFocus icon={<Check size={18} />} busy={assigning} isDisabled={!profile || !role} onPress={confirm}>
               Confirm
             </Button>
             <Button isDisabled={assigning} onPress={() => onVerified(profile?.user_id, null)}>

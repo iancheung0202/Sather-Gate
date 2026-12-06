@@ -326,7 +326,7 @@ def trim_memory():
 def fetch_entries() -> List[Dict[str, Any]]:
     if not sheets:
         logger.error("Google Sheets API not initialized")
-        return []
+        return None
     try:
         with sheets_lock:
             res = sheets.spreadsheets().values().batchGet(
@@ -393,10 +393,56 @@ def fetch_entries() -> List[Dict[str, Any]]:
     except Exception as e:
         logger.error(f"Error fetching student entries: {str(e)}")
         panel.HEALTH["sheets_error"] = int(time.time())
-        return []
+        return None
     finally:
         res = fmt = rows = frd = None
         trim_memory()
+
+
+# The submissions as last read from the sheet, kept as JSON text because that is far smaller in memory
+# than the parsed rows. Reading the sheet takes seconds, so pages are answered from this copy and it is
+# renewed in the background.
+ENTRIES_FRESH = 15
+ENTRIES_MAX_AGE = 600
+entries_copy: Dict[str, Any] = {"body": None, "at": 0.0, "task": None, "writes": 0}
+
+
+async def refresh_entries():
+    """Read the sheet again, one read at a time. Everyone who asks meanwhile waits for the same read."""
+    task = entries_copy["task"]
+    if task is None or task.done():
+        async def read():
+            # A change staff saved while the sheet was being read may be missing from that read: read again.
+            for _ in range(3):
+                writes = entries_copy["writes"]
+                rows = await asyncio.to_thread(fetch_entries)
+                if rows is None or writes == entries_copy["writes"]:
+                    break
+            if rows is not None:
+                entries_copy.update(body=json.dumps(rows, separators=(",", ":")).encode(), at=time.time())
+        task = entries_copy["task"] = asyncio.create_task(read())
+    await asyncio.shield(task)
+
+
+async def entries_body() -> bytes:
+    if entries_copy["body"] is None:
+        await refresh_entries()
+    elif time.time() - entries_copy["at"] > ENTRIES_FRESH:
+        asyncio.create_task(refresh_entries())
+    return entries_copy["body"] or b"[]"
+
+
+def patch_entry(row_index: int, **change):
+    """Apply a change staff just made to the copy, so the next page load shows it without a new read."""
+    entries_copy["writes"] += 1
+    if entries_copy["body"] is None:
+        return
+    rows = json.loads(entries_copy["body"])
+    for row in rows:
+        if row["row_index"] == row_index:
+            row.update(change)
+            break
+    entries_copy["body"] = json.dumps(rows, separators=(",", ":")).encode()
 
 
 def fetch_rows_after(row_index: int) -> List[Dict[str, Any]]:
@@ -434,10 +480,13 @@ async def monitor_entries():
     except Exception as e:
         logger.error(f"Error initializing monitor_entries: {e}")
     logger.info(f"Monitor started. Current max row: {last_max}")
+    await refresh_entries()
     while True:
         await asyncio.sleep(60)
         try:
             new = await asyncio.to_thread(fetch_rows_after, last_max)
+            if new or time.time() - entries_copy["at"] > ENTRIES_MAX_AGE:
+                await refresh_entries()
             if not new:
                 continue
             for entry in new:
@@ -558,8 +607,77 @@ async def get_entries(request: Request):
     ip = client_ip(request)
     if rate_limited(ip, searches, SEARCH_MAX, SEARCH_WIN):
         raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
-    entries = await asyncio.to_thread(fetch_entries)
-    return {"entries": entries, "total_count": len(entries), "success": len(entries) > 0}
+    body = await entries_body()
+    return Response(content=b'{"success":true,"entries":' + body + b"}", media_type="application/json")
+
+backfill: Dict[str, Any] = {"task": None}
+
+
+async def backfill_roles(ids: List[str]):
+    """Members verified before roles were remembered here: ask Discord for each once, slowly, and keep the answer."""
+    for i in ids:
+        role = await bot.class_role_of(int(i))
+        if role is None:
+            return
+        await asyncio.to_thread(panel.remember_role, i, role)
+        await asyncio.sleep(0.25)
+
+
+MEMBER_SORTS = {"newest": ("row_index", True), "oldest": ("row_index", False), "name": ("name", False), "email": ("email", False), "discord": ("discord_username", False), "role": ("role", False)}
+
+
+@app.get("/verified-members")
+async def verified_members(request: Request, q: str = "", sort: str = "newest", page: int = 1, limit: int = 25):
+    """One page of verified students, with the class role each holds in Discord."""
+    if not await authed(request):
+        raise HTTPException(status_code=401, detail="Not authenticated. Please login first.")
+    if rate_limited(client_ip(request), searches, SEARCH_MAX, SEARCH_WIN):
+        raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
+    if sort not in MEMBER_SORTS or len(q) > 100:
+        raise HTTPException(status_code=400, detail="Invalid request")
+    limit = max(1, min(limit, 100))
+    rows = [e for e in json.loads(await entries_body()) if (e.get("background_color") or "").lower() == "#d9ead3"]
+    total = len(rows)
+    q = q.strip().lower()
+    if q:
+        rows = [e for e in rows if any(q in e[f].lower() for f in ("name", "email", "discord_username", "discord_user_id", "student_id", "graduating_class"))]
+    key, newest = MEMBER_SORTS[sort]
+    everyone = [e["discord_user_id"] for e in rows if e["discord_user_id"].isdigit()]
+    known = await asyncio.to_thread(panel.member_roles)
+    unknown = [i for i in everyone if i not in known]
+    if unknown and not q and (backfill["task"] is None or backfill["task"].done()):
+        backfill["task"] = asyncio.create_task(backfill_roles(unknown))
+    if key == "role":
+        rows.sort(key=lambda e: (not known.get(e["discord_user_id"]), known.get(e["discord_user_id"], ""), e["name"].lower()))
+    elif key == "row_index":
+        rows.sort(key=lambda e: e["row_index"], reverse=newest)
+    else:
+        rows.sort(key=lambda e: (not e[key], e[key].lower()))
+    pages = max(1, -(-len(rows) // limit))
+    page = max(1, min(page, pages))
+    shown = rows[(page - 1) * limit : page * limit]
+    missing = [e["discord_user_id"] for e in shown if e["discord_user_id"].isdigit() and e["discord_user_id"] not in known]
+    if missing:
+        # Do not make this page wait for the slow pass above: ask for its own rows now, a few at a time.
+        gate = asyncio.Semaphore(5)
+
+        async def look(i: str):
+            async with gate:
+                role = await bot.class_role_of(int(i))
+            if role is not None:
+                known[i] = role
+                await asyncio.to_thread(panel.remember_role, i, role)
+
+        await asyncio.wait([asyncio.create_task(look(i)) for i in missing], timeout=6)
+    return {
+        "success": True,
+        "members": [{k: e[k] for k in ("row_index", "name", "email", "discord_username", "discord_user_id")} | {"role": known.get(e["discord_user_id"])} for e in shown],
+        "matches": len(rows),
+        "total": total,
+        "page": page,
+        "pages": pages,
+    }
+
 
 @app.post("/update-entry-color")
 async def set_color(request: Request):
@@ -610,6 +728,7 @@ async def set_color(request: Request):
         outcome = {"#d9ead3": "verified", "#fff2cc": "not_found", "#f4cccc": "banned"}.get(color.lower())
         if outcome:
             panel.record(outcome, sessions[request.cookies[SESSION_COOKIE]]["email"])
+        patch_entry(row_idx, background_color=color.lower(), **({"discord_user_id": discord_user_id} if discord_user_id is not None else {}))
         return {"success": True, "message": "Color updated successfully"}
     except Exception as e:
         logger.error(f"Error updating entry color: {str(e)}")
@@ -640,6 +759,7 @@ async def set_notes(request: Request):
                 body={"values": [[text]]}
             ).execute()
         logger.info(f"Updated notes for row {row_idx}")
+        patch_entry(row_idx, notes=text.strip())
         return {"success": True, "message": "Notes updated successfully"}
     except Exception as e:
         logger.error(f"Error updating entry notes: {str(e)}")
@@ -670,6 +790,7 @@ async def set_discord_user(request: Request):
                 body={"values": [[username]]}
             ).execute()
         logger.info(f"Updated discord username for row {row_idx} to '{username}'")
+        patch_entry(row_idx, discord_username=username.strip())
         return {"success": True, "message": "Discord username updated successfully"}
     except Exception as e:
         logger.error(f"Error updating discord username: {str(e)}")
@@ -818,6 +939,7 @@ async def assign_discord_role(request: Request):
         success = await assign_role(user_id, role_name, send_welcome)
         if success:
             logger.info(f"Successfully assigned role '{role_name}' to user {user_id}")
+            panel.remember_role(user_id, role_name)
             return {"success": True, "message": f"Role '{role_name}' assigned successfully"}
         else:
             logger.warning(f"Failed to assign role to user {user_id}")

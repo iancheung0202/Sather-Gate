@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Link2, Pencil, RefreshCw, Unlink } from "lucide-react";
+import { Clock, ExternalLink, Link2, Pencil, RefreshCw, Rows3, Table2, Unlink } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
 import { Button, Card, inputClass, Sheet, Spinner, Tip, useToast, when } from "./ui";
@@ -18,7 +18,7 @@ export function DatabasesHead({ onAdd }: { onAdd: () => void }) {
         </ul>
       )}
       <div className="page-acts">
-        <Button variant="primary" icon={<Link2 size={16} />} onPress={onAdd}>
+        <Button variant="primary" icon={<Link2 size={18} />} onPress={onAdd}>
           Link a sheet
         </Button>
       </div>
@@ -98,19 +98,27 @@ export function Databases({ adding, onDone }: { adding: boolean; onDone: () => v
               <li key={file} className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line-soft py-2 pr-2 pl-4 last:border-0">
                 <div className="min-w-0 flex-1 basis-56">
                   <p className="truncate text-sm font-medium">{shown(file)}</p>
-                  <p className="text-[13px] text-muted">
-                    {(data?.meta?.[file]?.total_rows ?? 0).toLocaleString()} rows, tab {m.sheetName || file}, read {read(data?.meta?.[file]?.last_modified_iso || m.uploadedAt)}
-                  </p>
+                  <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
+                    <li className="flex items-center gap-1.5">
+                      <Rows3 size={16} aria-hidden /> {(data?.meta?.[file]?.total_rows ?? 0).toLocaleString()} rows
+                    </li>
+                    <li className="flex min-w-0 items-center gap-1.5">
+                      <Table2 size={16} className="shrink-0" aria-hidden /> <span className="truncate">Tab {m.sheetName || file}</span>
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <Clock size={16} aria-hidden /> Read {read(data?.meta?.[file]?.last_modified_iso || m.uploadedAt)}
+                    </li>
+                  </ul>
                 </div>
                 <div className="flex shrink-0 gap-1 max-sm:-ml-2.5">
                   <Tip label="Read again from Google">
-                    <Button variant="quiet" aria-label="Read again from Google" busy={refreshing === file} isDisabled={!!refreshing} icon={<RefreshCw size={16} />} onPress={() => refresh(file)} />
+                    <Button variant="quiet" aria-label="Read again from Google" busy={refreshing === file} isDisabled={!!refreshing} icon={<RefreshCw size={18} />} onPress={() => refresh(file)} />
                   </Tip>
                   <Tip label="Rename">
                     <Button
                       variant="quiet"
                       aria-label="Rename"
-                      icon={<Pencil size={16} />}
+                      icon={<Pencil size={18} />}
                       onPress={() => {
                         setRenaming(file);
                         setNewName(shown(file));
@@ -125,11 +133,11 @@ export function Databases({ adding, onDone }: { adding: boolean; onDone: () => v
                       rel="noopener noreferrer"
                       className="inline-flex size-9 items-center justify-center rounded-md hover:bg-sunken"
                     >
-                      <ExternalLink size={16} />
+                      <ExternalLink size={18} />
                     </a>
                   </Tip>
                   <Tip label="Unlink">
-                    <Button variant="quiet" aria-label="Unlink" icon={<Unlink size={16} />} onPress={() => setUnlinking(file)} />
+                    <Button variant="quiet" aria-label="Unlink" icon={<Unlink size={18} />} onPress={() => setUnlinking(file)} />
                   </Tip>
                 </div>
               </li>

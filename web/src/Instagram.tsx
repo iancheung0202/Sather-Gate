@@ -27,19 +27,20 @@ export function InstagramHead() {
     }
   };
   const state = feed.data?.state;
+  const ready = !!cfg.feed_url && cfg.has_webhook;
   return (
     <>
       <ul className="stats">
         <li>
-          <span className={cx("size-2 rounded-full", !cfg.enabled ? "bg-muted" : state?.ok === false ? "bg-bad" : "bg-ok")} />
-          {!cfg.enabled ? "Not posting" : state?.ok === false ? "Failing" : "Posting"}
+          <span className={cx("size-2 rounded-full", !ready ? "bg-warn" : !cfg.enabled ? "bg-muted" : state?.ok === false ? "bg-bad" : "bg-ok")} />
+          {!ready ? "Not set up" : !cfg.enabled ? "Not posting" : state?.ok === false ? "Failing" : "Posting"}
         </li>
         {state?.checked_at && <li>Checked {when(state.checked_at)}</li>}
       </ul>
       <div className="page-acts">
         <Tip label={!cfg.feed_url || !cfg.has_webhook ? "Save a feed link and a webhook first" : cfg.enabled ? "Read the feed now and send a new post to Discord" : "Posting is off, so this reads the feed once and sends a new post to Discord"}>
           <span>
-            <Button icon={<RefreshCw size={16} />} busy={checking} isDisabled={!cfg.feed_url || !cfg.has_webhook} onPress={check}>
+            <Button icon={<RefreshCw size={18} />} busy={checking} isDisabled={!cfg.feed_url || !cfg.has_webhook} onPress={check}>
               Check now
             </Button>
           </span>
@@ -102,7 +103,7 @@ function Posting({ saved }: { saved: Config }) {
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="size-5 shrink-0 accent-(--accent)" />
       </label>
       <Labeled label="Feed link" hint="The RSS link for the Instagram account, from a service such as rss.app.">
-        <input value={feed} maxLength={500} inputMode="url" onChange={(e) => setFeed(e.target.value)} className={inputClass} />
+        <input value={feed} maxLength={500} inputMode="url" name="feed-link" autoComplete="off" data-1p-ignore data-lpignore="true" onChange={(e) => setFeed(e.target.value)} className={inputClass} />
       </Labeled>
       <Labeled
         label="Discord webhook"
@@ -116,7 +117,7 @@ function Posting({ saved }: { saved: Config }) {
           )
         }
       >
-        <input value={webhook} maxLength={300} type="password" autoComplete="off" placeholder={saved.has_webhook ? "Leave empty to keep the saved webhook" : undefined} onChange={(e) => setWebhook(e.target.value)} className={inputClass} />
+        <input value={webhook} maxLength={300} inputMode="url" name="discord-webhook" autoComplete="off" data-1p-ignore data-lpignore="true" placeholder={saved.has_webhook ? "Leave empty to keep the saved webhook" : undefined} onChange={(e) => setWebhook(e.target.value)} className={inputClass} />
       </Labeled>
       <Labeled label="Minutes between checks" hint="From 1 to 1440, which is once a day.">
         <input type="number" min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={cx(inputClass, "!w-24")} />

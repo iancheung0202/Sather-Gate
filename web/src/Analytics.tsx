@@ -267,14 +267,14 @@ function ServerActivity({ data }: { data: Data }) {
   return (
     <section className="sect">
       <h2>Server activity</h2>
-      <p className="muted">Counts the messages in every channel the bot can read, the same numbers as the /activity command. A scan reads the whole period from Discord, so it can take several minutes.</p>
+      <p className="muted">Counts the messages in every channel the bot can read. A scan reads the whole period from Discord, so it can take several minutes.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2">
           Last
           <input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} className={cx(inputClass, "w-20")} aria-label="Days to scan" />
           days
         </label>
-        <Button icon={<Play size={16} />} busy={starting || data.activity_running} isDisabled={!Number.isInteger(n) || n < 1 || n > 365 || !data.health.connected} onPress={run}>
+        <Button icon={<Play size={18} />} busy={starting || data.activity_running} isDisabled={!Number.isInteger(n) || n < 1 || n > 365 || !data.health.connected} onPress={run}>
           {data.activity_running ? "Scanning" : "Scan"}
         </Button>
         {data.activity && !data.activity_running && <span className="muted text-[13px]">Last scan {when(data.activity.at)} by {data.activity.by.split("@")[0]}</span>}
