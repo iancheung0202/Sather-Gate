@@ -3,6 +3,8 @@ import logging
 import time
 import asyncio
 import gzip
+import base64
+import hashlib
 import uuid
 import uvicorn
 import json
@@ -15,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Any
 from dotenv import load_dotenv
@@ -108,6 +111,8 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains; preload"
+    if "Content-Security-Policy" in response.headers:
+        return response
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' https://accounts.google.com/gsi/client; "
@@ -1213,6 +1218,28 @@ app.include_router(panel.build(staff, entries_body))
 
 # The dashboard is a single page app: hashed files under /assets, every other path is the page itself.
 app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets", check_dir=False), name="assets")
+
+# The 2026 recap is one public file with its script, fonts and pictures inside it, so it gets its own policy: only that script may run, and nothing is loaded from anywhere.
+CHECKPOINT = WEB_DIST / "checkpoint2026"
+
+@lru_cache(maxsize=1)
+def checkpoint_policy() -> str:
+    """The recap page's content policy, allowing its inline script by hash."""
+    scripts = re.findall(rb"<script>(.*?)</script>", (CHECKPOINT / "index.html").read_bytes(), re.S)
+    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s).digest()).decode()}'" for s in scripts) or "'none'"
+    return (
+        f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src 'self' data:; "
+        "font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    )
+
+@app.get("/checkpoint2026")
+@app.get("/checkpoint2026/")
+async def checkpoint():
+    return FileResponse(CHECKPOINT / "index.html", headers={"Cache-Control": "no-cache", "Content-Security-Policy": checkpoint_policy()})
+
+@app.get("/checkpoint2026/og.png")
+async def checkpoint_picture():
+    return FileResponse(CHECKPOINT / "og.png", headers={"Cache-Control": "public, max-age=86400"})
 
 @app.get("/{path:path}")
 async def page(path: str):
